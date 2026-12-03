@@ -1,6 +1,7 @@
 """Rule-based extraction of clinical fields from OCR text (used when no AI model is configured).
 
-Works on the line/tab layout OCR.space returns. Every value keeps the OCR line it came from as evidence, and a
+Works on the line/tab layout OCR.space engine 2 returns, and on the markdown (headings, | tables |, ✓ for ticked
+boxes) engine 3 returns: normalize() turns the latter into the former. Every value keeps the OCR line it came from as evidence, and a
 confidence: values read after a clear label ("Date:", "Diagnosis:") score high; values guessed from layout or
 corrected OCR mistakes score low, so the review page marks them for checking.
 """
@@ -13,6 +14,9 @@ LABELS = [
     ("patient_id", r"patient\s*id|uhid|mrn|reg(?:istration)?\.?\s*no\.?\s*\(patient\)"),
     ("ip_no", r"ip\s*no\.?"),
     ("age_sex", r"age\s*/\s*sex|age\s*/\s*gender"),
+    ("first_name", r"first\s*name|given\s*name"),
+    ("middle_name", r"middle\s*name"),
+    ("last_name", r"last\s*name|surname|family\s*name"),
     ("patient", r"patient(?:'s)?\s*name|patient|name"),
     ("age", r"age"),
     ("gender", r"sex|gender"),
@@ -36,7 +40,7 @@ LABELS = [
     ("course", r"course\s*in\s*(?:the\s*)?hospital|hospital\s*course"),
     ("condition", r"condition\s*(?:at|on)\s*discharge"),
     ("conclusion", r"impression|conclusion|remarks?|interpretation"),
-    ("doctor", r"ref(?:erred)?\.?\s*by|consultant|treating\s*doctor|doctor"),
+    ("doctor", r"ref(?:erred)?\.?\s*by|consultant|treating\s*doctor|(?:referring\s*)?doctor(?:'s)?\s*name|doctor"),
     ("reg", r"reg(?:istration)?\.?\s*(?:no\.?|number)?"),
     ("ignore", r"ward|bed|sample|barcode|hfr\s*id|ph(?:one)?|tel|email|e-mail|fax|website|gstin|time"),
 ]
@@ -58,6 +62,18 @@ HEADINGS = {
 HEADING_RE = {k: re.compile(rf"^\s*(?:{p})\s*[:.]?\s*$", re.I) for k, p in HEADINGS.items()}
 
 DATE_RE = re.compile(r"\b(\d{1,2})[/.-](\d{1,2})[/.-](\d{4}|\d{2})\b")
+BOXED_DATE_RE = re.compile(r"\b(\d{1,2})\s+(\d{1,2})\s+(\d{4})\b")  # a date written in D D / M M / Y Y Y Y boxes
+TICKS = "✓✔☑✅"
+TICK_RE = re.compile(rf"^(?:[{TICKS}]|\[[xX✓]\])$")
+# Form labels OCR sometimes returns without their colon: "First Name MANIKANDAN", "Age 34"
+BARE_LABEL_RE = re.compile(r"^((?:first\s*name|middle\s*name|last\s*name|surname|doctor(?:'s)?\s*name)(?=\s+[A-Za-z0-9])|"
+                           r"(?:age|collected\s*on|reported\s*on)(?=\s+\d)|(?:gender|sex)(?=\s+(?:m|f|o|male|female|other)\b))\s+", re.I)
+PANEL_WORDS_RE = re.compile(r"test|profile|count|panel|function|haematology|hematology|biochemistry|serology|urine|lipid|"
+                            r"thyroid|analysis|examination|culture|hormone|electrolytes|immunology|pathology|report", re.I)
+CHOICES = {"Y", "N", "M", "F", "O", "YES", "NO"}  # one-letter boxes printed on forms
+# Upper-case section titles of forms that are not lab panels
+FORM_SECTION_RE = re.compile(r"patient|doctor|physician|bill|histor|information|details|form|specimen|lab\s*use|"
+                             r"consent|declaration|prescription|summary|requisition", re.I)
 ICD_RE = re.compile(r"\(\s*([A-TV-Z][0-9]{2}(?:\.[0-9A-Z]{1,4})?)\s*\)")
 ICD_OCR_RE = re.compile(r"\(\s*([1l|])([0-9]{2}(?:\.[0-9]{1,4})?)\s*\)")  # I10 read as (110) / (l10)
 QUALIFICATIONS = r"MBBS|BAMS|BHMS|BDS|MDS|MD|MS|DM|MCh|DNB|DCH|DGO|DA|DOMS|DLO|FRCS|MRCP|FCPS|PhD|MPH|Dip\.?\s*\w+"
@@ -87,6 +103,7 @@ INSTRUCTION_RE = re.compile(r"\b(?:after|before|with|empty)\s+(?:food|meals?|sto
 ROUTE_HINTS = [(r"\b(?:tab|cap|syp|syrup|susp|sachet|ors)", "oral"), (r"\bi\.?v\b|intravenous", "iv"), (r"\bi\.?m\b|intramuscular", "im"),
                (r"\bnasal|nostril", "nasal"), (r"\bneb|inhal", "inhalation"), (r"\beye\b|ophth", "ophthalmic"),
                (r"\bear\b", "otic"), (r"\boint|cream|gel|lotion", "topical"), (r"\binj\b|injection", None)]
+FOLLOW_RE = re.compile(r"^\s*(review|repeat|follow)", re.I)
 
 VITAL_PATTERNS = [
     ("Temperature", r"\b(?:temp(?:erature)?|t)\s*[:.]?\s*(\d{2,3}(?:\.\d)?)\s*°?\s*([FC])\b", None),
@@ -120,7 +137,7 @@ EMPTY = field(None)
 
 
 def iso_date(text: str):
-    m = DATE_RE.search(text or "")
+    m = DATE_RE.search(text or "") or BOXED_DATE_RE.search(text or "")
     if not m:
         return None
     d, mo, y = int(m[1]), int(m[2]), int(m[3])
@@ -164,7 +181,7 @@ def parse_age_sex(text: str):
 
 def parse_doctor(line: str, record: dict, confidence=SURE):
     doc = record["doctor"]
-    m = re.search(r"\bDr\.?\s*([A-Z][A-Za-z.]*(?:\s+[A-Z][A-Za-z.]*){0,3})", line)
+    m = re.search(r"\b[Dd][Rr]\.?\s*([A-Z][A-Za-z.]*(?:\s+[A-Z][A-Za-z.]*){0,3})", line)
     if m:
         name = "Dr. " + re.split(rf"\s*,|\s+(?:{QUALIFICATIONS})\b|\s*\(", m[1])[0].strip()
         if doc["name"]["value"] and doc["name"]["value"].split()[-1].lower() != name.split()[-1].lower():
@@ -231,28 +248,32 @@ def classify_med_cells(cells: list[str]):
     return parts
 
 
+def route_of(text: str):
+    return next((r for pattern, r in ROUTE_HINTS if re.search(pattern, text, re.I)), None)
+
+
+def duration_of(text: str):
+    dur = DURATION_RE.search(text)
+    return f"{dur[1]} {dur[2].lower().rstrip('s')}s" if dur else None
+
+
 def build_med(text: str, cells: list[str], line: str) -> dict:
-    conf = LIKELY
-    if len(cells) >= 3:
+    table = len(cells) >= 3
+    if table:
         p = classify_med_cells(cells)
         name, dose, freq_text, duration, instr = p["name"], p["dosage"], p["frequency"] or "", p["duration"], p["instructions"]
     else:
         body = NUMBER_PREFIX_RE.sub("", text)
         sm = re.search(STRENGTH, body, re.I)
         name = body[:sm.end()] if sm else re.split(r"\s+\d", body)[0]
-        rest = body[len(name):]
-        dm = DOSE_RE.search(rest)
-        dose = dm[1] if dm else None
-        freq_text = rest
-        dur = DURATION_RE.search(rest)
-        duration = f"{dur[1]} {dur[2].lower().rstrip('s')}s" if dur else None
-        im = INSTRUCTION_RE.findall(rest)
-        instr = ", ".join(im) if im else None
-    code = frequency(freq_text or "")
-    route = next((r for pattern, r in ROUTE_HINTS if re.search(pattern, (name or "") + " " + text, re.I)), None)
-    return {"name": field(name, conf, line), "dosage": field(dose, conf, line), "route": field(route, LIKELY, line),
-            "frequency": field(code or (freq_text if len(cells) >= 3 else None), conf, line),
-            "duration": field(duration, conf, line), "quantity": EMPTY, "instructions": field(instr, conf, line)}
+        freq_text = body[len(name):]
+        dm = DOSE_RE.search(freq_text)
+        dose, duration = dm[1] if dm else None, duration_of(freq_text)
+        instr = ", ".join(INSTRUCTION_RE.findall(freq_text)) or None
+    f = lambda v: field(v, LIKELY, line)
+    return {"name": f(name), "dosage": f(dose), "route": f(route_of(f"{name or ''} {text}")),
+            "frequency": f(frequency(freq_text) or (freq_text if table else None)),
+            "duration": f(duration), "quantity": EMPTY, "instructions": f(instr)}
 
 
 def extend_med(med: dict, text: str, line: str):
@@ -265,16 +286,13 @@ def extend_med(med: dict, text: str, line: str):
         med["dosage"] = field(dm[1], LIKELY, line)
     if not med["frequency"]["value"] and (code := frequency(text)):
         med["frequency"] = field(code, LIKELY, line)
-    if not med["duration"]["value"] and (dur := DURATION_RE.search(text)):
-        med["duration"] = field(f"{dur[1]} {dur[2].lower().rstrip('s')}s", LIKELY, line)
-    extra = INSTRUCTION_RE.findall(text)
-    if extra:
+    if not med["duration"]["value"] and (dur := duration_of(text)):
+        med["duration"] = field(dur, LIKELY, line)
+    if extra := INSTRUCTION_RE.findall(text):
         old = med["instructions"]["value"]
         med["instructions"] = field(", ".join([old, *extra] if old else extra), LIKELY, line)
-    if med["route"]["value"] is None:
-        route = next((r for pattern, r in ROUTE_HINTS if re.search(pattern, text, re.I)), None)
-        if route:
-            med["route"] = field(route, LIKELY, line)
+    if med["route"]["value"] is None and (route := route_of(text)):
+        med["route"] = field(route, LIKELY, line)
 
 
 def med_starts(line: str, cells: list[str]) -> bool:
@@ -319,6 +337,93 @@ TEXT_TARGETS = {"complaint": ("encounter", "chief_complaint"), "history": ("enco
                 "advice": ("encounter", "instructions"), "follow_up": ("encounter", "follow_up"),
                 "conclusion": ("report_conclusion",), "investigations": ("encounter", "treatment_plan"),
                 "condition": ("notes",)}
+FIRST_WORD = {"patient_id": ("patient", "hospital_patient_id"), "mobile": ("patient", "mobile"),
+              "abha": ("patient", "abha_number"), "reg": ("doctor", "registration_number")}
+DATE_FIELDS = {"dob": ("patient", "date_of_birth", SURE), "admitted": ("encounter", "admission_date", LIKELY),
+               "discharged": ("encounter", "discharge_date", LIKELY)}
+
+
+def is_label_cell(cell: str) -> bool:
+    m = LABEL_RE.match(cell + ": ")
+    return bool(m) and m.end() == len(cell) + 2 and label_key(m) != "ignore"
+
+
+def table_row(cells: list[str]) -> tuple[list[str], list[str]]:
+    """Cells of one form row -> (cells with tick marks resolved, ticked options).
+
+    A tick normally follows its option ("Mr | ✓ | Mrs", "Serum | ✓ | Smear"); before a group of one-letter
+    choices it marks the next one ("Gender | ✓ | M | F | O"). Unticked one-letter choice groups are dropped.
+    """
+    # "M F O" read as one cell: split it so only the ticked choice survives
+    cells = [part for c in cells for part in (c.split() if all(t.upper() in CHOICES for t in c.split()) else [c])]
+    ticked, keep = [], [True] * len(cells)
+    for i, c in enumerate(cells):
+        if not TICK_RE.match(c):
+            continue
+        keep[i] = False
+        nxt = cells[i + 1] if i + 1 < len(cells) else ""
+        prev = cells[i - 1] if i else ""
+        if nxt and len(nxt) <= 2 and not TICK_RE.match(nxt) and (not prev or is_label_cell(prev) or len(prev) > 2):
+            target = i + 1
+        elif prev and not TICK_RE.match(prev):
+            target = i - 1
+        else:
+            continue
+        ticked.append(target)
+    out = []
+    i = 0
+    while i < len(cells):
+        # a run of short choices (M F O, Y N): keep only the ticked ones
+        j = i
+        while j < len(cells) and (not keep[j] or len(cells[j]) <= 2) and not cells[j].isdigit():
+            j += 1
+        run = range(i, j)
+        if j - i >= 2 and (any(not keep[k] for k in run) or all(cells[k].upper() in CHOICES for k in run)):
+            out += [cells[k] for k in run if k in ticked]
+            i = j
+            continue
+        if keep[i]:
+            out.append(cells[i])
+        i += 1
+    return out, [cells[k] for k in ticked]
+
+
+def normalize(text: str) -> tuple[str, list[str]]:
+    """Engine 3 markdown -> engine 2 style lines (cells separated by tabs); also returns the ticked options."""
+    lines, ticked = [], []
+    for raw in text.replace("\r", "").split("\n"):
+        line = raw.strip().replace("**", "")
+        if re.fullmatch(r"\|?\s*:?-{2,}:?\s*(\|\s*:?-{2,}:?\s*)*\|?", line):
+            continue  # markdown table separator
+        line = re.sub(r"^#{1,6}\s+", "", line)
+        line = re.sub(r"^[-*•]\s+(?=\S)", "", line)
+        if line.startswith("|"):
+            cells = [c.strip() for c in line.strip("|").split("|")]
+        else:
+            cells = [c.strip() for c in line.split("\t")]
+            if len(cells) == 1:  # ticks inside running text: "Mr ✓ Mrs", "✓ Serum"
+                cells = [c.strip() for c in re.split(rf"\s*([{TICKS}])\s*", line)]
+        cells = [BARE_LABEL_RE.sub(r"\1: ", c) for c in cells if c]
+        if not any(TICK_RE.match(c) for c in cells) and not line.startswith("|"):
+            lines.append("\t".join(cells) if len(cells) > 1 or "\t" in line else BARE_LABEL_RE.sub(r"\1: ", line))
+            continue
+        cells, row_ticks = table_row(cells)
+        ticked = list(dict.fromkeys(ticked + row_ticks))
+        # "First Name | MANIKANDAN" -> "First Name: MANIKANDAN" so the label rules apply
+        parts, k = [], 0
+        while k < len(cells):
+            if is_label_cell(cells[k]):
+                label, value = cells[k], []
+                k += 1
+                while k < len(cells) and not is_label_cell(cells[k]):
+                    value.append(cells[k])
+                    k += 1
+                parts.append(f"{label}: {' '.join(value)}".rstrip())
+            else:
+                parts.append(cells[k])
+                k += 1
+        lines.append("\t".join(parts))
+    return "\n".join(lines), ticked
 
 
 def parse(text: str) -> dict:
@@ -333,9 +438,9 @@ def parse(text: str) -> dict:
         "diagnoses": [], "allergies": [], "vitals": [], "medications": [], "lab_results": [], "immunizations": [],
         "report_conclusion": EMPTY, "notes": EMPTY,
     }
-    raw_lines = [ln for ln in text.replace("\r", "").split("\n")]
+    text, ticked = normalize(text)
     lines = []
-    for raw in raw_lines:
+    for raw in text.replace("\r", "").split("\n"):
         cells = [c.strip() for c in raw.split("\t") if c.strip()]
         joined = " ".join(cells)
         if joined and not NOISE_RE.search(joined):
@@ -344,6 +449,7 @@ def parse(text: str) -> dict:
             lines.append(("Rx", ["Rx"]))  # a medicine table header starts the medicine section
 
     section, panel, current_med, seen_patient = None, None, None, False
+    in_form = False  # inside a printed form block ("PATIENT INFORMATION"): empty boxes, no free-text sections
     for i, (line, cells) in enumerate(lines):
         # facility = first line, before any doctor/patient line
         if i == 0 and not re.match(r"^\s*dr\.?\s", line, re.I):
@@ -351,15 +457,22 @@ def parse(text: str) -> dict:
             continue
         heading = next((k for k, rx in HEADING_RE.items() if rx.match(line)), None)
         if heading:
-            section, current_med = heading, None
-            continue
+            if not in_form or heading == "meds":
+                section, current_med = heading, None
+            continue  # in a form, a heading alone on its line is an empty box ("Provisional Diagnosis")
         if re.search(r"discharge\s*summary", line, re.I):
             record["document_type"] = "discharge_summary"
             continue  # the title, or a "Discharge summary (continued)" page header
         if re.fullmatch(r"[A-Z][A-Z0-9 /()&,-]{5,}", line) and not LABEL_RE.search(line):
-            panel, section = line.strip(), "lab"  # an upper-case lab panel title
+            if FORM_SECTION_RE.search(line):
+                panel, section, current_med, in_form = None, None, None, True  # "PATIENT INFORMATION", "REFERRING DOCTOR"
+            elif in_form and not PANEL_WORDS_RE.search(line):
+                pass  # a value filled in capitals on a form ("TAMBARAM"), not a lab panel
+            else:
+                panel, section, in_form = line.strip(), "lab", False  # an upper-case lab panel title
             continue
-        if re.match(r"^\s*dr\.?\s", line, re.I) or (REG_RE.search(line) and not seen_patient):
+        if (re.match(r"^\s*dr\.?\s", line, re.I) or (REG_RE.search(line) and not seen_patient)
+                or re.fullmatch(rf"[\s(),.]*(?:(?:{QUALIFICATIONS})[\s(),.]*)+", line)):  # "(MBBS, MD)" under a signature
             parse_doctor(line, record, SURE if not record["doctor"]["name"]["value"] else LIKELY)
             continue
 
@@ -376,43 +489,42 @@ def parse(text: str) -> dict:
                         append_text(record, TEXT_TARGETS[section], val, line)
                     continue
                 seen_patient = seen_patient or key in ("patient", "age_sex", "patient_id")
-                section = key if key in TEXT_TARGETS or key in ("diagnosis",) else None
-                if key == "patient":
+                section = key if key in TEXT_TARGETS or key == "diagnosis" else None
+                if key in ("first_name", "middle_name", "last_name"):
+                    seen_patient = True
+                    if val:
+                        append_text(record, ("patient", "name"), val, line, LIKELY)
+                elif key in ("patient", "age_sex", "age", "gender"):
                     age, gender, name = parse_age_sex(val)
-                    record["patient"]["name"] = field(name or val, SURE if not age else LIKELY, line)
+                    conf = SURE
+                    if key == "patient":
+                        record["patient"]["name"] = field(name or val, SURE if not age else LIKELY, line)
+                        conf = LIKELY
+                    bare = re.match(r"\s*(\d{1,3})\b(?!\s*[-/.\d])", val) if key == "age" else None
+                    if not age and bare:
+                        age, conf = f"{bare[1]} years", LIKELY  # bare number in an "Age" box
+                    if gender is None and key == "gender" and val.strip().lower() in GENDERS:
+                        gender = GENDERS[val.strip().lower()]
                     if age:
-                        record["patient"]["age"] = field(age, LIKELY, line)
+                        record["patient"]["age"] = field(age, conf, line)
                     if gender:
-                        record["patient"]["gender"] = field(gender, LIKELY, line)
-                elif key in ("age_sex", "age", "gender"):
-                    age, gender, _ = parse_age_sex(val)
-                    if age:
-                        record["patient"]["age"] = field(age, SURE, line)
-                    if gender:
-                        record["patient"]["gender"] = field(gender, SURE, line)
-                elif key == "patient_id":
-                    record["patient"]["hospital_patient_id"] = field(val.split()[0], SURE, line)
-                elif key == "dob":
-                    record["patient"]["date_of_birth"] = field(iso_date(val) or val, SURE, line)
-                elif key == "mobile":
-                    record["patient"]["mobile"] = field(val.split()[0], SURE, line)
-                elif key == "abha":
-                    record["patient"]["abha_number"] = field(val.split()[0], SURE, line)
+                        record["patient"]["gender"] = field(gender, conf, line)
+                elif key in FIRST_WORD:
+                    group, name = FIRST_WORD[key]
+                    record[group][name] = field(val.split()[0], SURE, line)
+                elif key in DATE_FIELDS:
+                    group, name, conf = DATE_FIELDS[key]
+                    record[group][name] = field(iso_date(val) or val, conf, line)
+                    if key == "discharged":
+                        record["document_date"] = field(iso_date(val) or val, LIKELY, line)
                 elif key in ("date", "reported", "collected"):
                     d = iso_date(val)
                     if d and (key != "collected" or not record["document_date"]["value"]):
                         record["document_date"] = field(d, LIKELY, line)
                         if key == "date":
                             record["encounter"]["visit_date"] = field(d, LIKELY, line)
-                elif key == "admitted":
-                    record["encounter"]["admission_date"] = field(iso_date(val) or val, LIKELY, line)
-                elif key == "discharged":
-                    record["encounter"]["discharge_date"] = field(iso_date(val) or val, LIKELY, line)
-                    record["document_date"] = field(iso_date(val) or val, LIKELY, line)
                 elif key == "doctor":
                     parse_doctor(val if val.lower().startswith("dr") else "Dr. " + val, record)
-                elif key == "reg":
-                    record["doctor"]["registration_number"] = field(val.split()[0], SURE, line)
                 elif key == "diagnosis":
                     split_diagnoses(val, line, record)
                 elif key == "vitals":
@@ -423,7 +535,8 @@ def parse(text: str) -> dict:
                             record["allergies"].append({"substance": field(a, SURE, line), "reaction": EMPTY})
                 elif key in TEXT_TARGETS:
                     append_text(record, TEXT_TARGETS[key], val, line)
-            add_vitals(line, line, record) if re.search(r"\b(temp|bp|pulse|spo\s*2|wt|weight)\b", line, re.I) else None
+            if re.search(r"\b(temp|bp|pulse|spo\s*2|wt|weight)\b", line, re.I):
+                add_vitals(line, line, record)
             for name, val, unit in LAB_INLINE_RE.findall(line):
                 if not any(re.search(p, f"{name} {val}", re.I) for _, p, _ in VITAL_PATTERNS):
                     record["lab_results"].append({"test_name": field(name, LIKELY, line), "value": field(val, LIKELY, line),
@@ -435,7 +548,7 @@ def parse(text: str) -> dict:
         if re.match(r"^\s*(?:r/?x)\b\s*$", line, re.I):
             section, current_med = "meds", None
             continue
-        if section == "meds" or (section is None and MED_START_RE.match(line) and re.search(rf"\b(?:{FORMS})\b", line, re.I)):
+        if section == "meds" or (section is None and not in_form and MED_START_RE.match(line) and re.search(rf"\b(?:{FORMS})\b", line, re.I)):
             section = "meds"
             if med_starts(line, cells):
                 current_med = build_med(line, cells, line)
@@ -447,10 +560,7 @@ def parse(text: str) -> dict:
             if len(line.split()) <= 2:
                 continue  # leftovers of a split table header such as "Days"
             section = "advice"  # free text after the medicines, e.g. "Steam inhalation twice daily"
-            if re.match(r"^\s*(review|repeat|follow)", line, re.I):
-                append_text(record, ("encounter", "follow_up"), line, line, LIKELY)
-            else:
-                append_text(record, ("encounter", "instructions"), line, line, LIKELY)
+            append_text(record, ("encounter", "follow_up" if FOLLOW_RE.match(line) else "instructions"), line, line, LIKELY)
             continue
         row = lab_row(line, cells, line, panel)
         if row:
@@ -466,12 +576,24 @@ def parse(text: str) -> dict:
                 continue
         if section == "diagnosis":
             split_diagnoses(line, line, record)
-        elif section == "advice" and re.match(r"^\s*(review|follow|repeat)", line, re.I):
+        elif FOLLOW_RE.match(line) and (section == "advice" or section not in TEXT_TARGETS):
             append_text(record, ("encounter", "follow_up"), line, line, LIKELY)
         elif section in TEXT_TARGETS:
             append_text(record, TEXT_TARGETS[section], line, line, LIKELY)
-        elif re.match(r"^\s*(review|repeat|follow)", line, re.I):
-            append_text(record, ("encounter", "follow_up"), line, line, LIKELY)
+
+    if ticked:
+        # Ticked boxes have no field of their own (specimen type, title...): list them for the reviewer
+        record["notes"] = field("; ".join(filter(None, [record["notes"]["value"], "Ticked: " + ", ".join(ticked)])),
+                                LIKELY, "Ticked: " + ", ".join(ticked))
+        letters = {t.upper() for t in ticked if t.upper() in ("M", "F", "O", "MALE", "FEMALE")}
+        if not record["patient"]["gender"]["value"] and len(letters) == 1:
+            g = letters.pop()[0]
+            record["patient"]["gender"] = field(g, GUESS, f"Gender ✓ {g}")
+        if not record["patient"]["gender"]["value"]:
+            title = next((t for t in ticked if t.lower().rstrip(".") in ("mr", "mrs", "ms", "miss")), None)
+            if title:
+                record["patient"]["gender"] = field("M" if title.lower().startswith("mr") and title.lower() != "mrs"
+                                                    else "F", GUESS, f"{title} ✓")
 
     # document type when no explicit title said so
     if record["document_type"] == "other":

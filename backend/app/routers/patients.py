@@ -5,12 +5,14 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from sqlalchemy import and_, or_, select
 from sqlalchemy.orm import Session
 
+from app import abha_profile
 from app.database import get_db
 from app.models import Hospital, Patient, User, utcnow
 from app.schemas import (AbhaVerifyRequest, DuplicateCandidate, Page, PatientCreate, PatientOut,
                          PatientSummary, PatientUpdate)
 from app.security import require
-from app.services import audit, changed_fields, commit, find_duplicate_patients, get_or_404, paginate
+from app.services import (Paging, audit, changed_fields, commit, find_duplicate_patients, get_or_404,
+                          paginate)
 
 router = APIRouter(prefix="/patients", tags=["patients"])
 
@@ -31,6 +33,11 @@ def duplicate_conflict(message: str, duplicates: list[dict]) -> HTTPException:
     })
 
 
+def clear_abha_verification(patient: Patient) -> None:
+    patient.abha_verified = False
+    patient.abha_verified_at = patient.abha_verified_by_id = patient.abha_verification_method = None
+
+
 def ensure_abha_unique(db: Session, patient: Patient, data: dict) -> None:
     for field in ABHA_FIELDS:
         value = data.get(field)
@@ -43,7 +50,7 @@ def ensure_abha_unique(db: Session, patient: Patient, data: dict) -> None:
 @router.get("", response_model=Page[PatientSummary])
 def search_patients(q: str | None = Query(None, description="Patient ID, name, mobile or verified ABHA number/address"),
                     abha_verified: bool | None = None,
-                    page: int = Query(1, ge=1), page_size: int = Query(20, ge=1, le=100),
+                    paging: Paging = Depends(),
                     user: User = Depends(require("patient:read")), db: Session = Depends(get_db)):
     query = select(Patient).where(Patient.hospital_id == user.hospital_id).order_by(Patient.created_at.desc())
     if q and q.strip():
@@ -59,7 +66,7 @@ def search_patients(q: str | None = Query(None, description="Patient ID, name, m
         query = query.where(or_(*conditions))
     if abha_verified is not None:
         query = query.where(Patient.abha_verified == abha_verified)
-    return paginate(db, query, page, page_size)
+    return paginate(db, query, paging)
 
 
 @router.post("/duplicate-check", response_model=list[DuplicateCandidate])
@@ -78,13 +85,29 @@ def register_patient(body: PatientCreate, request: Request,
     if duplicates and not body.confirm_not_duplicate:
         raise duplicate_conflict("Possible duplicate patients found. Review them before registering.", duplicates)
 
-    data = body.model_dump(exclude={"age", "confirm_not_duplicate"})
+    shared = None
+    if body.abha_profile_request_id is not None:
+        try:
+            shared = abha_profile.use_for_registration(db, body.abha_profile_request_id, user.hospital_id,
+                                                       body.abha_address, body.abha_number)
+        except abha_profile.ProfileError as exc:
+            raise HTTPException(422, str(exc))
+
+    data = body.model_dump(exclude={"age", "confirm_not_duplicate", "abha_profile_request_id"})
     patient = Patient(hospital_id=user.hospital_id, patient_code=uuid4().hex, year_of_birth=body.year_of_birth,
                       registered_by_id=user.id, **data)
     db.add(patient)
     db.flush()
     patient.patient_code = f"{db.get(Hospital, user.hospital_id).code}-{patient.id:06d}"
     details = {"patient_code": patient.patient_code}
+    if shared:
+        # ABDM shared these details after the patient approved: the ABHA identity is verified by ABDM
+        patient.abha_number = patient.abha_number or shared.profile.get("abha_number")
+        patient.abha_verified, patient.abha_verified_at, patient.abha_verified_by_id = True, utcnow(), user.id
+        patient.abha_verification_method = f"abdm_profile_{shared.method}"
+        shared.status, shared.used_by_patient_id, shared.profile = "used", patient.id, None
+        shared.message = f"Used to register {patient.patient_code}"
+        details["abha_profile_request_id"] = shared.id
     if duplicates:
         details["duplicate_warning_overridden"] = [d["patient"].patient_code for d in duplicates]
     audit(db, user, "patient.create", "patient", patient.id, details, request)
@@ -119,8 +142,7 @@ def update_patient(patient_id: int, body: PatientUpdate, request: Request,
     abha_changed = any(field in data and data[field] != getattr(patient, field) for field in ABHA_FIELDS)
     changes = changed_fields(patient, data)
     if abha_changed and patient.abha_verified:
-        patient.abha_verified = False
-        patient.abha_verified_at = patient.abha_verified_by_id = patient.abha_verification_method = None
+        clear_abha_verification(patient)
         changes["abha_verified"] = ["True", "False"]
     if changes:
         audit(db, user, "patient.update", "patient", patient.id, {"changed_fields": sorted(changes)}, request)
@@ -151,7 +173,6 @@ def revoke_abha_verification(patient_id: int, request: Request,
     patient = get_or_404(db, Patient, patient_id, user.hospital_id)
     if not patient.abha_verified:
         raise HTTPException(400, "ABHA is not verified")
-    patient.abha_verified = False
-    patient.abha_verified_at = patient.abha_verified_by_id = patient.abha_verification_method = None
+    clear_abha_verification(patient)
     audit(db, user, "patient.abha_unverified", "patient", patient.id, request=request)
     return commit(db, patient)

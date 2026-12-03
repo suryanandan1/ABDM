@@ -30,7 +30,9 @@ class Settings(BaseSettings):
     # Free key: 1 MB per file, 3 PDF pages. PRO keys come with their own endpoint URL.
     ocr_space_api_key: str | None = None
     ocr_space_url: str = "https://api.ocr.space/parse/image"
-    ocr_space_engine: int = 2  # 1, 2 or 3 (3 = best for handwriting/tables, separate quota)
+    # 1, 2 or 3. 3 reads handwriting and ticked checkboxes best; if it fails the request is retried with engine 2.
+    ocr_space_engine: int = 3
+    ocr_space_max_kb: int = 1000  # larger images are compressed to fit (free plan rejects files over ~1 MB)
     upload_dir: Path = BACKEND_DIR / "uploads"
     max_upload_mb: int = 20
     fhir_validator_jar: Path = BACKEND_DIR / "tools" / "validator_cli.jar"

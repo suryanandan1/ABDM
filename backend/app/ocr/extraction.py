@@ -12,7 +12,6 @@ DocumentType = Literal["prescription", "lab_report", "opd_consultation", "discha
                        "immunization", "wellness", "clinical_note", "other"]
 IMAGE_TYPES = {"image/jpeg", "image/png", "image/gif", "image/webp"}
 DOCX_TYPE = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
-SUPPORTED_TYPES = IMAGE_TYPES | {"application/pdf", "text/plain", DOCX_TYPE}
 UNCERTAIN_BELOW = 0.8
 
 F = TypeVar("F")
@@ -186,16 +185,12 @@ class ExtractionError(Exception):
     pass
 
 
-def docx_text(data: bytes) -> str:
-    ns = "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}"
-    with zipfile.ZipFile(BytesIO(data)) as z:
-        root = ET.fromstring(z.read("word/document.xml"))
-    return "\n".join("".join(t.text or "" for t in p.iter(f"{ns}t")) for p in root.iter(f"{ns}p")).strip()
-
-
 def document_text(data: bytes, content_type: str) -> str | None:
     if content_type == DOCX_TYPE:
-        return docx_text(data)
+        ns = "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}"
+        with zipfile.ZipFile(BytesIO(data)) as z:
+            root = ET.fromstring(z.read("word/document.xml"))
+        return "\n".join("".join(t.text or "" for t in p.iter(f"{ns}t")) for p in root.iter(f"{ns}p")).strip()
     if content_type == "text/plain":
         return data.decode("utf-8", errors="replace")
     return None
@@ -217,12 +212,6 @@ Rules:
 - Choose document_type from the allowed values; use "other" when none fits."""
 
 
-def content_blocks(data: bytes, content_type: str, filename: str) -> list[dict]:
-    text = read_text(data, content_type)
-    return [{"type": "text", "text": f"<document>\n{text}\n</document>"},
-            {"type": "text", "text": f"Extract the clinical information from this document (file name: {filename})."}]
-
-
 def read_text(data: bytes, content_type: str) -> str:
     """Plain text of the document: OCR for PDFs and images, direct reading for DOCX and TXT."""
     if content_type == "application/pdf" or content_type in IMAGE_TYPES:
@@ -237,12 +226,11 @@ def read_text(data: bytes, content_type: str) -> str:
     return text
 
 
-def call_model(blocks: list[dict]) -> Extraction[AIField]:
+def extract(data: bytes, content_type: str, filename: str) -> ReviewedRecord:
+    blocks = [{"type": "text", "text": f"<document>\n{read_text(data, content_type)}\n</document>"},
+              {"type": "text", "text": f"Extract the clinical information from this document (file name: {filename})."}]
     try:
-        return ai.structured(SYSTEM_PROMPT, blocks, Extraction[AIField])
+        result = ai.structured(SYSTEM_PROMPT, blocks, Extraction[AIField])
     except ai.AIError as exc:
         raise ExtractionError(str(exc)) from exc
-
-
-def extract(data: bytes, content_type: str, filename: str) -> ReviewedRecord:
-    return to_reviewed(call_model(content_blocks(data, content_type, filename)))
+    return to_reviewed(result)

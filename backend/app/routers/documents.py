@@ -3,7 +3,7 @@ import re
 from pathlib import Path
 from uuid import uuid4
 
-from fastapi import APIRouter, BackgroundTasks, Depends, File, Form, HTTPException, Query, Request, UploadFile
+from fastapi import APIRouter, BackgroundTasks, Depends, File, Form, HTTPException, Request, UploadFile
 from fastapi.responses import FileResponse
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -17,8 +17,8 @@ from app.models import ClinicalDocument, Doctor, FhirRecord, Patient, User
 from app.routers.fhir import store_record
 from app.schemas import DocumentOut, DocumentSummary, DocumentUpdate, Page, ReasonRequest
 from app.security import require
-from app.services import (audit, commit, current_doctor, get_or_404, mark_approved, name_similarity, paginate,
-                          require_status)
+from app.services import (Paging, audit, commit, current_doctor, get_in_status, get_or_404, mark_approved,
+                          name_similarity, paginate)
 
 router = APIRouter(tags=["documents"])
 log = logging.getLogger(__name__)
@@ -131,7 +131,7 @@ def apply_provenance(doc: ClinicalDocument, record: ReviewedRecord) -> ReviewedR
 
 @router.get("/documents", response_model=Page[DocumentSummary])
 def list_documents(status: str | None = None, patient_id: int | None = None,
-                   page: int = Query(1, ge=1), page_size: int = Query(20, ge=1, le=100),
+                   paging: Paging = Depends(),
                    user: User = Depends(require("document:read")), db: Session = Depends(get_db)):
     query = select(ClinicalDocument).where(ClinicalDocument.hospital_id == user.hospital_id) \
         .order_by(ClinicalDocument.id.desc())
@@ -139,7 +139,7 @@ def list_documents(status: str | None = None, patient_id: int | None = None,
         query = query.where(ClinicalDocument.status.in_(status.split(",")))
     if patient_id:
         query = query.where(ClinicalDocument.patient_id == patient_id)
-    return paginate(db, query, page, page_size)
+    return paginate(db, query, paging)
 
 
 @router.post("/documents", response_model=DocumentOut, status_code=201)
@@ -194,8 +194,8 @@ def document_file(document_id: int, user: User = Depends(require("document:read"
 @router.post("/documents/{document_id}/extract", response_model=DocumentOut)
 def retry_extraction(document_id: int, background: BackgroundTasks, user: User = Depends(require("document:write")),
                      db: Session = Depends(get_db)):
-    doc = get_or_404(db, ClinicalDocument, document_id, user.hospital_id)
-    require_status(doc, "draft", "rejected", action="extract again")
+    doc = get_in_status(db, ClinicalDocument, document_id, user.hospital_id,
+                        "draft", "rejected", action="extract again")
     if doc.ai_output and doc.data != doc.ai_output:
         raise HTTPException(409, "The record has already been reviewed; re-extracting would discard those changes")
     doc.extraction_status, doc.extraction_error, doc.data, doc.ai_output = "pending", None, None, None
@@ -207,8 +207,8 @@ def retry_extraction(document_id: int, background: BackgroundTasks, user: User =
 @router.put("/documents/{document_id}", response_model=DocumentOut)
 def save_review(document_id: int, body: DocumentUpdate, request: Request,
                 user: User = Depends(require("document:write")), db: Session = Depends(get_db)):
-    doc = get_or_404(db, ClinicalDocument, document_id, user.hospital_id)
-    require_status(doc, "draft", "rejected", action="edit document")
+    doc = get_in_status(db, ClinicalDocument, document_id, user.hospital_id,
+                        "draft", "rejected", action="edit document")
     changes = sorted(body.model_fields_set)
     if "patient_id" in body.model_fields_set:
         doc.patient_id = body.patient_id and get_or_404(db, Patient, body.patient_id, user.hospital_id).id
@@ -228,8 +228,8 @@ def save_review(document_id: int, body: DocumentUpdate, request: Request,
 @router.post("/documents/{document_id}/submit", response_model=DocumentOut)
 def submit_document(document_id: int, request: Request, user: User = Depends(require("document:write")),
                     db: Session = Depends(get_db)):
-    doc = get_or_404(db, ClinicalDocument, document_id, user.hospital_id)
-    require_status(doc, "draft", "rejected", action="submit document")
+    doc = get_in_status(db, ClinicalDocument, document_id, user.hospital_id,
+                        "draft", "rejected", action="submit document")
     needs = requirements(doc, ReviewedRecord.model_validate(doc.data) if doc.data else None)
     if needs:
         raise HTTPException(422, {"message": "The document is not ready for approval", "requirements": needs})
@@ -242,8 +242,8 @@ def submit_document(document_id: int, request: Request, user: User = Depends(req
 @router.post("/documents/{document_id}/approve", response_model=DocumentOut)
 def approve_document(document_id: int, request: Request, user: User = Depends(require("document:approve")),
                      db: Session = Depends(get_db)):
-    doc = get_or_404(db, ClinicalDocument, document_id, user.hospital_id)
-    require_status(doc, "pending_approval", action="approve document")
+    doc = get_in_status(db, ClinicalDocument, document_id, user.hospital_id,
+                        "pending_approval", action="approve document")
     doctor = current_doctor(db, user)
     mark_approved(doc, user)
     doc.approved_by_doctor = doctor
@@ -257,8 +257,8 @@ def approve_document(document_id: int, request: Request, user: User = Depends(re
 @router.post("/documents/{document_id}/reject", response_model=DocumentOut)
 def reject_document(document_id: int, body: ReasonRequest, request: Request,
                     user: User = Depends(require("document:approve")), db: Session = Depends(get_db)):
-    doc = get_or_404(db, ClinicalDocument, document_id, user.hospital_id)
-    require_status(doc, "pending_approval", action="reject document")
+    doc = get_in_status(db, ClinicalDocument, document_id, user.hospital_id,
+                        "pending_approval", action="reject document")
     current_doctor(db, user)
     doc.status, doc.status_reason = "rejected", body.reason
     audit(db, user, "document.reject", "document", doc.id, {"reason": body.reason}, request)
@@ -269,8 +269,8 @@ def reject_document(document_id: int, body: ReasonRequest, request: Request,
 @router.post("/documents/{document_id}/cancel", response_model=DocumentOut)
 def cancel_document(document_id: int, body: ReasonRequest, request: Request,
                     user: User = Depends(require("document:write")), db: Session = Depends(get_db)):
-    doc = get_or_404(db, ClinicalDocument, document_id, user.hospital_id)
-    require_status(doc, "draft", "pending_approval", "rejected", action="cancel document")
+    doc = get_in_status(db, ClinicalDocument, document_id, user.hospital_id,
+                        "draft", "pending_approval", "rejected", action="cancel document")
     doc.status, doc.status_reason = "cancelled", body.reason
     audit(db, user, "document.cancel", "document", doc.id, {"reason": body.reason}, request)
     db.commit()

@@ -9,7 +9,7 @@ from datetime import date, datetime
 from functools import lru_cache
 from pathlib import Path
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import JSONResponse
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -22,7 +22,7 @@ from app.fhir import ICD10, VITAL_SIGNS, ClinicalContent
 from app.models import ClinicalDocument, Encounter, FhirRecord, LabOrder, Prescription, User, utcnow
 from app.schemas import FhirGenerate, FhirRecordOut, FhirRecordSummary, Page
 from app.security import require
-from app.services import audit, get_or_404, paginate
+from app.services import Paging, audit, get_or_404, paginate
 
 router = APIRouter(prefix="/fhir", tags=["fhir"])
 
@@ -289,13 +289,13 @@ def store_record(db: Session, user: User, source_type: str, source_id: int, requ
 
 @router.get("/records", response_model=Page[FhirRecordSummary])
 def list_records(patient_id: int | None = None, validation_status: str | None = None, source_type: str | None = None,
-                 page: int = Query(1, ge=1), page_size: int = Query(20, ge=1, le=100),
+                 paging: Paging = Depends(),
                  user: User = Depends(require("fhir:read")), db: Session = Depends(get_db)):
     query = select(FhirRecord).where(FhirRecord.hospital_id == user.hospital_id).order_by(FhirRecord.generated_at.desc())
     for column, wanted in ((FhirRecord.patient_id, patient_id), (FhirRecord.validation_status, validation_status),
                            (FhirRecord.source_type, source_type)):
         query = query.where(column == wanted) if wanted else query
-    return paginate(db, query, page, page_size)
+    return paginate(db, query, paging)
 
 
 @router.post("/records", response_model=FhirRecordOut, status_code=201)

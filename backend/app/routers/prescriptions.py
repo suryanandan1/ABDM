@@ -1,4 +1,4 @@
-from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from fastapi import APIRouter, Depends, HTTPException, Request
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -6,7 +6,7 @@ from app.database import get_db
 from app.models import Encounter, Prescription, PrescriptionItem, User
 from app.schemas import Page, PrescriptionCreate, PrescriptionIn, PrescriptionOut, ReasonRequest
 from app.security import require
-from app.services import audit, commit, current_doctor, get_or_404, mark_approved, paginate, require_status
+from app.services import Paging, audit, commit, current_doctor, get_or_404, mark_approved, paginate, require_status
 
 router = APIRouter(prefix="/prescriptions", tags=["prescriptions"])
 
@@ -26,14 +26,14 @@ def set_items(prescription: Prescription, body: PrescriptionIn) -> None:
 
 @router.get("", response_model=Page[PrescriptionOut])
 def list_prescriptions(patient_id: int | None = None, encounter_id: int | None = None, status: str | None = None,
-                       page: int = Query(1, ge=1), page_size: int = Query(20, ge=1, le=100),
+                       paging: Paging = Depends(),
                        user: User = Depends(require("clinical:read")), db: Session = Depends(get_db)):
     query = select(Prescription).where(Prescription.hospital_id == user.hospital_id).order_by(Prescription.id.desc())
     for column, value in ((Prescription.patient_id, patient_id), (Prescription.encounter_id, encounter_id),
                           (Prescription.status, status)):
         if value:
             query = query.where(column == value)
-    return paginate(db, query, page, page_size)
+    return paginate(db, query, paging)
 
 
 @router.post("", response_model=PrescriptionOut, status_code=201)

@@ -1,4 +1,4 @@
-from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from fastapi import APIRouter, Depends, HTTPException, Request
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
@@ -10,7 +10,7 @@ from app.routers.staff import (create_staff_account, hospital_roles, reset_staff
 from app.schemas import (NetworkHospitalCreate, NetworkHospitalOut, NetworkHospitalUpdate, Page, RoleCode, RoleOut,
                          StaffCreate, StaffUpdate, UserOut)
 from app.security import PATIENT, require, revoke_tokens
-from app.services import audit, paginate
+from app.services import Paging, audit, paginate
 
 router = APIRouter(prefix="/network", tags=["network administration"])
 network_admin = require("network:manage")
@@ -111,10 +111,10 @@ def list_roles(_: User = Depends(network_admin), db: Session = Depends(get_db)):
 
 @router.get("/hospitals/{hospital_id}/staff", response_model=Page[UserOut])
 def list_staff(hospital_id: int, q: str | None = None, role: RoleCode | None = None, is_active: bool | None = None,
-               page: int = Query(1, ge=1), page_size: int = Query(20, ge=1, le=100),
+               paging: Paging = Depends(),
                _: User = Depends(network_admin), db: Session = Depends(get_db)):
     hospital_or_404(db, hospital_id)
-    return paginate(db, staff_query(hospital_id, q, role, is_active), page, page_size)
+    return paginate(db, staff_query(hospital_id, q, role, is_active), paging)
 
 
 @router.post("/hospitals/{hospital_id}/staff", response_model=UserOut, status_code=201)

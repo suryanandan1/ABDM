@@ -9,6 +9,7 @@ from cryptography.hazmat.primitives import hashes
 from cryptography.hazmat.primitives.asymmetric.x25519 import X25519PrivateKey, X25519PublicKey
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from cryptography.hazmat.primitives.kdf.hkdf import HKDF
+from fastapi import HTTPException
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -34,16 +35,9 @@ class HipError(Exception):
 
 def require_staff_consent_simulation() -> None:
     """Consent is the patient's decision: staff may only act as the patient when explicitly allowed (tests/demos)."""
-    from fastapi import HTTPException
-    from app.config import settings
     if not settings.allow_staff_consent_simulation:
         raise HTTPException(403, "Only the patient can give, deny or revoke consent. They do this after signing in "
                                  "with their ABHA address (Consent requests).")
-
-
-def sim_reset() -> None:
-    registry.clear()
-    registry.update(demo.abha_accounts())
 
 
 def b64(data: bytes) -> str:

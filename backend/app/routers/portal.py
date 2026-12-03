@@ -12,7 +12,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.database import get_db
-from app.models import Encounter, HiuConsentRequest, Hospital, LabOrder, LabReport, Patient, Prescription, Role, User
+from app.models import AbhaProfileRequest, Encounter, HiuConsentRequest, Hospital, LabOrder, LabReport, Patient, Prescription, Role, User
 from app.schemas import ConditionOut, DoctorBrief, LabResultOut, ORMModel, PrescriptionItemOut, UTCDateTime
 from app.security import PATIENT, hash_password, require
 from app.services import audit
@@ -187,3 +187,39 @@ def revoke_consent(request_id: int, request: Request, abha: str = Depends(abha_o
     audit(db, user, "portal.consent_revoked", "hiu_consent_request", consent.id, request=request,
           hospital_id=consent.hospital_id)
     return consent_out(revoke(db, consent))
+
+
+# ---- Basic details: hospitals asking for the patient's ABHA profile (name, gender, date of birth, mobile, address) ----
+
+class ProfileDecision(BaseModel):
+    approve: bool
+
+
+@router.get("/profile-requests")
+def my_profile_requests(abha: str = Depends(abha_of), db: Session = Depends(get_db)):
+    from app import abha_profile
+    from app.routers.abha_profile import portal_out
+    rows = db.scalars(select(AbhaProfileRequest).where(AbhaProfileRequest.abha_address == abha)
+                      .order_by(AbhaProfileRequest.id.desc()).limit(20)).all()
+    for r in rows:
+        abha_profile.refresh(r)
+    db.commit()
+    return [portal_out(r) for r in rows]
+
+
+@router.post("/profile-requests/{request_id}/decide")
+def decide_profile_request(request_id: int, body: ProfileDecision, request: Request, abha: str = Depends(abha_of),
+                           user: User = Depends(require("portal:view")), db: Session = Depends(get_db)):
+    from app import abha_profile
+    from app.routers.abha_profile import portal_out
+    profile_request = db.get(AbhaProfileRequest, request_id)
+    if profile_request is None or profile_request.abha_address != abha:
+        raise HTTPException(404, "Request not found")
+    try:
+        abha_profile.decide(db, profile_request, body.approve, "ABHA app")
+    except abha_profile.ProfileError as exc:
+        raise HTTPException(422, str(exc))
+    audit(db, user, "portal.profile_shared" if body.approve else "portal.profile_declined", "abha_profile_request",
+          profile_request.id, request=request, hospital_id=profile_request.hospital_id)
+    db.commit()
+    return portal_out(profile_request)

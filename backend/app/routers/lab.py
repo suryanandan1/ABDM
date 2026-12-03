@@ -1,4 +1,4 @@
-from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from fastapi import APIRouter, Depends, HTTPException, Request
 from sqlalchemy import or_, select
 from sqlalchemy.orm import Session
 
@@ -6,7 +6,8 @@ from app.database import get_db
 from app.models import Encounter, LabOrder, LabReport, LabResult, LabTest, User, utcnow
 from app.schemas import LabOrderCreate, LabOrderOut, LabReportIn, LabTestIn, LabTestOut, Page, ReasonRequest, SampleCollect
 from app.security import require
-from app.services import audit, commit, current_doctor, get_or_404, mark_approved, paginate, require_status
+from app.services import (Paging, audit, commit, current_doctor, get_in_status, get_or_404, mark_approved,
+                          paginate, require_status)
 
 router = APIRouter(prefix="/lab", tags=["laboratory"])
 
@@ -49,7 +50,7 @@ def update_test(test_id: int, body: LabTestIn, request: Request, user: User = De
 
 @router.get("/orders", response_model=Page[LabOrderOut])
 def list_orders(status: str | None = None, patient_id: int | None = None, encounter_id: int | None = None,
-                page: int = Query(1, ge=1), page_size: int = Query(20, ge=1, le=100),
+                paging: Paging = Depends(),
                 user: User = Depends(require("lab:read")), db: Session = Depends(get_db)):
     query = select(LabOrder).where(LabOrder.hospital_id == user.hospital_id).order_by(LabOrder.id.desc())
     if status:
@@ -58,7 +59,7 @@ def list_orders(status: str | None = None, patient_id: int | None = None, encoun
         query = query.where(LabOrder.patient_id == patient_id)
     if encounter_id:
         query = query.where(LabOrder.encounter_id == encounter_id)
-    return paginate(db, query, page, page_size)
+    return paginate(db, query, paging)
 
 
 @router.post("/orders", response_model=list[LabOrderOut], status_code=201)
@@ -93,8 +94,7 @@ def get_order(order_id: int, user: User = Depends(require("lab:read")), db: Sess
 @router.post("/orders/{order_id}/cancel", response_model=LabOrderOut)
 def cancel_order(order_id: int, body: ReasonRequest, request: Request, user: User = Depends(require("lab:order")),
                  db: Session = Depends(get_db)):
-    order = get_or_404(db, LabOrder, order_id, user.hospital_id)
-    require_status(order, "ordered", "sample_collected", action="cancel order")
+    order = get_in_status(db, LabOrder, order_id, user.hospital_id, "ordered", "sample_collected", action="cancel order")
     order.status, order.status_reason = "cancelled", body.reason
     audit(db, user, "lab_order.cancel", "lab_order", order.id, {"reason": body.reason}, request)
     db.commit()
@@ -104,8 +104,7 @@ def cancel_order(order_id: int, body: ReasonRequest, request: Request, user: Use
 @router.post("/orders/{order_id}/sample", response_model=LabOrderOut)
 def collect_sample(order_id: int, body: SampleCollect, request: Request, user: User = Depends(require("lab:sample")),
                    db: Session = Depends(get_db)):
-    order = get_or_404(db, LabOrder, order_id, user.hospital_id)
-    require_status(order, "ordered", action="collect sample")
+    order = get_in_status(db, LabOrder, order_id, user.hospital_id, "ordered", action="collect sample")
     order.status, order.sample_status = "sample_collected", "collected"
     order.sample_barcode = body.sample_barcode or f"S{order.id:07d}"
     order.sample_collected_at = body.collected_at or utcnow()
@@ -119,8 +118,7 @@ def collect_sample(order_id: int, body: SampleCollect, request: Request, user: U
 @router.post("/orders/{order_id}/sample/reject", response_model=LabOrderOut)
 def reject_sample(order_id: int, body: ReasonRequest, request: Request, user: User = Depends(require("lab:sample")),
                   db: Session = Depends(get_db)):
-    order = get_or_404(db, LabOrder, order_id, user.hospital_id)
-    require_status(order, "sample_collected", action="reject sample")
+    order = get_in_status(db, LabOrder, order_id, user.hospital_id, "sample_collected", action="reject sample")
     order.status, order.sample_status, order.sample_notes = "ordered", "rejected", body.reason
     audit(db, user, "lab_sample.reject", "lab_order", order.id, {"reason": body.reason}, request)
     db.commit()
@@ -155,8 +153,7 @@ def report_for(db: Session, user: User, order_id: int) -> tuple[LabOrder, LabRep
 @router.put("/orders/{order_id}/report", response_model=LabOrderOut)
 def save_results(order_id: int, body: LabReportIn, request: Request, user: User = Depends(require("lab:result")),
                  db: Session = Depends(get_db)):
-    order = get_or_404(db, LabOrder, order_id, user.hospital_id)
-    require_status(order, "sample_collected", "in_progress", action="enter results")
+    order = get_in_status(db, LabOrder, order_id, user.hospital_id, "sample_collected", "in_progress", action="enter results")
     report = order.report or LabReport(hospital_id=user.hospital_id, order=order, created_by_id=user.id, status="draft")
     require_status(report, "draft", "rejected", action="edit results")
 

@@ -304,6 +304,8 @@ class PatientFields(BaseModel):
 
 class PatientCreate(PatientFields):
     confirm_not_duplicate: bool = False
+    # set when the details came from ABDM with the patient's approval: the ABHA is then marked verified
+    abha_profile_request_id: int | None = None
 
     @model_validator(mode="after")
     def need_dob_or_age(self):

@@ -3,12 +3,12 @@ import re
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from app.config import settings
-from app.routers import (assistant, auth, consultations, dashboard, doctors, documents, fhir, hip, hiu, hospital, lab, network, patients, portal, prescriptions, staff)
+from app.routers import (abha_profile, assistant, auth, consultations, dashboard, doctors, documents, fhir, hip, hiu, hospital, lab, network, patients, portal, prescriptions, staff)
 
 app = FastAPI(title="ABDM Hospital Platform API", version="0.1.0")
 app.add_middleware(CORSMiddleware, allow_origins=settings.cors_origin_list, allow_credentials=True, allow_methods=["*"], allow_headers=["*"],)
 
-for module in (auth, hospital, network, staff, doctors, patients, dashboard, consultations, prescriptions, lab, fhir, documents, assistant, hip, hiu, portal):
+for module in (auth, hospital, network, staff, doctors, patients, abha_profile, dashboard, consultations, prescriptions, lab, fhir, documents, assistant, hip, hiu, portal):
     app.include_router(module.router, prefix="/api")
 
 class RedactAccessLog(logging.Filter):

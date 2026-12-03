@@ -1,11 +1,18 @@
 import re
 from difflib import SequenceMatcher
 
-from fastapi import HTTPException, Request
+from fastapi import HTTPException, Query, Request
 from sqlalchemy import and_, func, or_, select
 from sqlalchemy.orm import Session
 
 from app.models import AuditLog, Doctor, Patient, User, utcnow
+
+
+class Paging:
+    """`page` / `page_size` query parameters shared by every paginated list endpoint."""
+
+    def __init__(self, page: int = Query(1, ge=1), page_size: int = Query(20, ge=1, le=100)):
+        self.page, self.page_size = page, page_size
 
 
 def audit(db: Session, user: User | None, action: str, entity_type: str | None = None,
@@ -22,7 +29,8 @@ def audit(db: Session, user: User | None, action: str, entity_type: str | None =
     ))
 
 
-def paginate(db: Session, query, page: int, page_size: int) -> dict:
+def paginate(db: Session, query, paging: Paging) -> dict:
+    page, page_size = paging.page, paging.page_size
     total = db.scalar(select(func.count()).select_from(query.order_by(None).subquery()))
     items = db.scalars(query.offset((page - 1) * page_size).limit(page_size)).unique().all()
     return {"items": items, "total": total, "page": page, "page_size": page_size}
@@ -61,6 +69,13 @@ def current_doctor(db: Session, user: User) -> Doctor:
 def require_status(record, *allowed: str, action: str) -> None:
     if record.status not in allowed:
         raise HTTPException(409, f"Cannot {action}: record is {record.status.replace('_', ' ')}")
+
+
+def get_in_status(db: Session, model, entity_id: int, hospital_id: int, *allowed: str, action: str):
+    """get_or_404, then require_status: the record must be in one of `allowed` states for `action`."""
+    record = get_or_404(db, model, entity_id, hospital_id)
+    require_status(record, *allowed, action=action)
+    return record
 
 
 def mark_approved(record, user: User) -> None:

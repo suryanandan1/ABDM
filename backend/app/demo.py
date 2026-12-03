@@ -76,6 +76,53 @@ EXTRA_ABHA = [
 ]
 
 
+# 100 more synthetic patients (scripts/seed_more_patients.py registers them and records their visits).
+# The first ONE_TIME_COUNT visit one hospital once; the rest are frequent visitors (7-9 visits, different purposes).
+ONE_TIME_COUNT = 75
+_PLACES = {"CGH": ("Mumbai", "Maharashtra", "400"), "GVH": ("Bengaluru", "Karnataka", "560"),
+           "RMC": ("New Delhi", "Delhi", "110")}
+_MALE = ["Aarav", "Vivaan", "Aditya", "Arjun", "Rohan", "Karan", "Rahul", "Vikas", "Manoj", "Suresh", "Deepak", "Amit",
+         "Nikhil", "Harish", "Gopal", "Imran", "Joseph", "Sandeep", "Tarun", "Yash", "Ankit", "Prakash", "Rajesh", "Sameer"]
+_FEMALE = ["Ananya", "Diya", "Isha", "Kavya", "Neha", "Pooja", "Riya", "Sneha", "Swati", "Divya", "Lata", "Rekha",
+           "Sunita", "Geeta", "Fatima", "Mary", "Nandini", "Shalini", "Tanvi", "Asha", "Bhavna", "Jyoti", "Meena", "Usha"]
+_SURNAMES = ["Agarwal", "Bose", "Chopra", "Desai", "Fernandes", "Ghosh", "Gupta", "Jain", "Joshi", "Kapoor", "Khan",
+             "Kulkarni", "Menon", "Mishra", "Naidu", "Patel", "Pillai", "Rao", "Reddy", "Saxena", "Shah", "Sinha",
+             "Thakur", "Verma", "Yadav"]
+_STREETS = ["MG Road", "Station Road", "Park Street", "Lake View", "Gandhi Nagar", "Nehru Colony", "Civil Lines",
+            "Shivaji Path", "Temple Street", "Market Road"]
+
+
+def _generated_people() -> list[dict]:
+    import random
+    rng, people, used = random.Random(2026), [], set()
+    hospitals = list(_PLACES)
+    for i in range(100):
+        while True:
+            gender = rng.choice("MF")
+            first, last = rng.choice(_MALE if gender == "M" else _FEMALE), rng.choice(_SURNAMES)
+            if (first, last) not in used:
+                used.add((first, last))
+                break
+        home = hospitals[i % 3]
+        city, state, pin = _PLACES[home]
+        dob = date(rng.randint(1950, 2015), rng.randint(1, 12), rng.randint(1, 28))
+        people.append({
+            "full_name": f"{first} {last}", "gender": gender, "date_of_birth": dob, "mobile": f"7{i + 300000000:09d}",
+            "address_line": f"{rng.randint(1, 250)}, {rng.choice(_STREETS)}", "city": city, "state": state,
+            "pincode": f"{pin}{rng.randint(1, 99):03d}", "abha_address": f"{first}.{last}{i + 11}@abdm".lower(),
+            "abha_number": f"911000000{i + 11:05d}", "home": home,
+            "group": "one_time" if i < ONE_TIME_COUNT else "frequent"})
+    return people
+
+
+GENERATED = _generated_people()
+
+
 def abha_accounts() -> dict[str, dict]:
+    # Simulated ABHA accounts (ABDM's registry). The extra KYC fields are what ABDM shares as the patient's
+    # profile when they approve a hospital's request for their basic details.
     return {p["abha_address"]: {"name": p["full_name"], "gender": p["gender"], "yearOfBirth": p["date_of_birth"].year,
-                                "abhaNumber": p["abha_number"]} for p in PEOPLE + EXTRA_ABHA}
+                                "abhaNumber": p["abha_number"], "dateOfBirth": p["date_of_birth"].isoformat(),
+                                "mobile": p.get("mobile"), "city": p.get("city"), "state": p.get("state"),
+                                "address": p.get("address_line"), "pincode": p.get("pincode")}
+            for p in PEOPLE + EXTRA_ABHA + GENERATED}

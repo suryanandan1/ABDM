@@ -43,7 +43,8 @@ ROLES: dict[str, dict] = {
     "doctor": {
         "name": "Doctor",
         "description": "Consults patients, prescribes, orders tests and approves lab reports.",
-        "permissions": {"dashboard:view", "hospital:read", "doctor:read", "patient:read",
+        # patient:create lets a doctor register a patient from their ABHA (patient approves in the ABHA app)
+        "permissions": {"dashboard:view", "hospital:read", "doctor:read", "patient:read", "patient:create",
                         "clinical:read", "consultation:write", "prescription:write",
                         "lab:read", "lab:order", "lab:approve", "document:read", "document:write",
                         "document:approve", "fhir:read", "fhir:generate",

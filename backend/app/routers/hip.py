@@ -3,7 +3,7 @@ import json
 import uuid
 from datetime import date, datetime
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
@@ -14,7 +14,7 @@ from app.models import CareContext, HipConsent, HipPatientLink, Hospital, Patien
 from app.routers.fhir import validator_available
 from app.schemas import ORMModel, Page, PatientSummary, UTCDateTime
 from app.security import require
-from app.services import get_or_404, paginate
+from app.services import Paging, get_or_404, paginate
 
 router = APIRouter(prefix="/hip", tags=["hip"])
 
@@ -122,17 +122,17 @@ def link_care_contexts(patient_id: int, body: LinkSelection, user: User = Depend
 
 
 @router.get("/care-contexts", response_model=Page[CareContextOut])
-def list_care_contexts(link_status: str | None = None, page: int = Query(1, ge=1), page_size: int = Query(20, ge=1, le=100),
+def list_care_contexts(link_status: str | None = None, paging: Paging = Depends(),
                        user: User = Depends(require("hip:read")), db: Session = Depends(get_db)):
     query = select(CareContext).where(CareContext.hospital_id == user.hospital_id).order_by(CareContext.id.desc())
-    return paginate(db, query.where(CareContext.link_status == link_status) if link_status else query, page, page_size)
+    return paginate(db, query.where(CareContext.link_status == link_status) if link_status else query, paging)
 
 
 @router.get("/consents", response_model=Page[ConsentOut])
-def list_consents(status: str | None = None, page: int = Query(1, ge=1), page_size: int = Query(20, ge=1, le=100),
+def list_consents(status: str | None = None, paging: Paging = Depends(),
                   user: User = Depends(require("hip:read")), db: Session = Depends(get_db)):
     query = select(HipConsent).where(HipConsent.hospital_id == user.hospital_id).order_by(HipConsent.id.desc())
-    result = paginate(db, query.where(HipConsent.status == status) if status else query, page, page_size)
+    result = paginate(db, query.where(HipConsent.status == status) if status else query, paging)
     return {**result, "items": consents_out(db, result["items"])}
 
 

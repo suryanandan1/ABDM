@@ -41,13 +41,18 @@ def _sealing_key(secret: str) -> tuple[str, bytes]:
 def active_key_id() -> str | None:
     return _sealing_key(settings.record_sealing_key)[0] if settings.record_sealing_key else None
 
-def seal(text: str) -> str:
+def _legacy_key() -> bytes:
+    return _derive(settings.jwt_secret, b"abdm-hospital-hiu-storage", b"v1")
+
+def _encrypt(key: bytes, text: str) -> str:
     nonce = os.urandom(12)
+    return base64.b64encode(nonce + AESGCM(key).encrypt(nonce, text.encode(), None)).decode()
+
+def seal(text: str) -> str:
     if not settings.record_sealing_key:
-        key = _derive(settings.jwt_secret, b"abdm-hospital-hiu-storage", b"v1")
-        return base64.b64encode(nonce + AESGCM(key).encrypt(nonce, text.encode(), None)).decode()
+        return _encrypt(_legacy_key(), text)
     key_id, key = _sealing_key(settings.record_sealing_key)
-    return f"v2.{key_id}.{base64.b64encode(nonce + AESGCM(key).encrypt(nonce, text.encode(), None)).decode()}"
+    return f"v2.{key_id}.{_encrypt(key, text)}"
 
 def unseal(sealed: str) -> str:
     if sealed.startswith("v2."):
@@ -57,7 +62,7 @@ def unseal(sealed: str) -> str:
             raise SealingKeyMissing(f"Sealed with key {key_id}, which is not configured")
         key = keys[key_id]
     else:
-        key, body = _derive(settings.jwt_secret, b"abdm-hospital-hiu-storage", b"v1"), sealed
+        key, body = _legacy_key(), sealed
     raw = base64.b64decode(body)
     return AESGCM(key).decrypt(raw[:12], raw[12:], None).decode()
 

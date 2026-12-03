@@ -3,7 +3,7 @@ import json
 import uuid
 from datetime import date, datetime, time, timedelta
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
@@ -14,7 +14,7 @@ from app.fhir import LOINC, ClinicalContent, build_bundle
 from app.models import CareContext, Doctor, HiuConsentRequest, HiuDataRequest, Hospital, Patient, RetrievedRecord, User
 from app.schemas import ORMModel, Page, PatientSummary, UTCDateTime
 from app.security import require
-from app.services import audit, current_doctor, get_or_404, paginate
+from app.services import Paging, audit, current_doctor, get_or_404, paginate
 
 router = APIRouter(prefix="/hiu", tags=["hiu"])
 
@@ -103,13 +103,12 @@ def create_request(body: RequestIn, user: User = Depends(require("hiu:request"))
 
 
 @router.get("/requests", response_model=Page[RequestOut])
-def list_requests(status: str | None = None, patient_id: int | None = None, page: int = Query(1, ge=1),
-                  page_size: int = Query(20, ge=1, le=100), user: User = Depends(require("hiu:read")),
-                  db: Session = Depends(get_db)):
+def list_requests(status: str | None = None, patient_id: int | None = None, paging: Paging = Depends(),
+                  user: User = Depends(require("hiu:read")), db: Session = Depends(get_db)):
     hiu.enforce_retention(db)
     query = select(HiuConsentRequest).where(HiuConsentRequest.hospital_id == user.hospital_id).order_by(HiuConsentRequest.id.desc())
     query = query.where(HiuConsentRequest.status.in_(status.split(","))) if status else query
-    return paginate(db, query.where(HiuConsentRequest.patient_id == patient_id) if patient_id else query, page, page_size)
+    return paginate(db, query.where(HiuConsentRequest.patient_id == patient_id) if patient_id else query, paging)
 
 
 @router.get("/requests/{request_id}")

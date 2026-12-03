@@ -1,6 +1,6 @@
 from typing import get_args
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from fastapi import APIRouter, Depends, HTTPException, Request
 from sqlalchemy import or_, select
 from sqlalchemy.orm import Session
 
@@ -9,7 +9,7 @@ from app.database import get_db
 from app.models import Role, User
 from app.schemas import Page, RoleOut, RoleCode, StaffCreate, StaffUpdate, UserOut
 from app.security import PATIENT, ROLES, hash_password, require, revoke_tokens
-from app.services import audit, changed_fields, commit, paginate
+from app.services import Paging, audit, changed_fields, commit, paginate
 
 router = APIRouter(tags=["staff"])
 
@@ -99,9 +99,9 @@ def list_roles(_: User = Depends(require("staff:read")), db: Session = Depends(g
 
 @router.get("/staff", response_model=Page[UserOut])
 def list_staff(q: str | None = None, role: RoleCode | None = None, is_active: bool | None = None,
-               page: int = Query(1, ge=1), page_size: int = Query(20, ge=1, le=100),
+               paging: Paging = Depends(),
                user: User = Depends(require("staff:read")), db: Session = Depends(get_db)):
-    return paginate(db, staff_query(user.hospital_id, q, role, is_active), page, page_size)
+    return paginate(db, staff_query(user.hospital_id, q, role, is_active), paging)
 
 
 @router.get("/staff/{user_id}", response_model=UserOut)

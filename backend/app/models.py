@@ -180,7 +180,6 @@ class AuditLog(Base):
     def user_name(self) -> str | None:
         return self.user.full_name if self.user else None
 
-
 class ClinicalRecord:
     status: Mapped[str] = mapped_column(String(20), default="draft", index=True)
     status_reason: Mapped[str | None] = mapped_column(String(300))
@@ -569,3 +568,25 @@ class RetrievedRecord(Base):
     mode: Mapped[str] = mapped_column(String(20))
 
     patient: Mapped[Patient] = relationship()
+
+
+class AbhaProfileRequest(Base):
+    """A hospital asking ABDM for a patient's basic details (ABHA profile); the patient approves in the ABHA app
+    (no OTP). The profile is stored only after approval and can be used once, to register the patient."""
+    __tablename__ = "abha_profile_requests"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    hospital_id: Mapped[int] = mapped_column(ForeignKey("hospitals.id"), index=True)
+    requested_by_id: Mapped[int] = mapped_column(ForeignKey("users.id"))
+    abha_address: Mapped[str] = mapped_column(String(100), index=True)
+    method: Mapped[str] = mapped_column(String(10), default="app")  # approval in the patient's ABHA app
+    status: Mapped[str] = mapped_column(String(20), default="pending")  # pending|approved|denied|expired|used
+    profile: Mapped[dict | None] = mapped_column(JSON)
+    message: Mapped[str | None] = mapped_column(String(300))
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
+    expires_at: Mapped[datetime] = mapped_column(DateTime)
+    decided_at: Mapped[datetime | None] = mapped_column(DateTime)
+    used_by_patient_id: Mapped[int | None] = mapped_column(ForeignKey("patients.id"))
+
+    hospital: Mapped[Hospital] = relationship()
+    requested_by: Mapped[User] = relationship()

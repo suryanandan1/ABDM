@@ -1,4 +1,4 @@
-from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from fastapi import APIRouter, Depends, HTTPException, Request
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -7,7 +7,7 @@ from app.models import Condition, Encounter, LabOrder, Patient, Prescription, Us
 from app.schemas import (FREQUENCIES, ROUTES, VITAL_SIGNS, ConditionOut, ConditionStatusUpdate, EncounterCreate, EncounterOut,
                          EncounterUpdate, Page, PatientHistory, ReasonRequest)
 from app.security import get_current_user, require
-from app.services import audit, commit, current_doctor, get_or_404, mark_approved, paginate, require_status
+from app.services import Paging, audit, commit, current_doctor, get_or_404, mark_approved, paginate, require_status
 
 router = APIRouter(tags=["consultations"])
 
@@ -32,7 +32,7 @@ def terminology(_: User = Depends(get_current_user)):
 
 @router.get("/consultations", response_model=Page[EncounterOut])
 def list_consultations(patient_id: int | None = None, status: str | None = None, mine: bool = False,
-                       page: int = Query(1, ge=1), page_size: int = Query(20, ge=1, le=100),
+                       paging: Paging = Depends(),
                        user: User = Depends(require("clinical:read")), db: Session = Depends(get_db)):
     query = select(Encounter).where(Encounter.hospital_id == user.hospital_id).order_by(Encounter.visit_at.desc())
     if patient_id:
@@ -41,7 +41,7 @@ def list_consultations(patient_id: int | None = None, status: str | None = None,
         query = query.where(Encounter.status == status)
     if mine:
         query = query.where(Encounter.doctor_id == current_doctor(db, user).id)
-    return paginate(db, query, page, page_size)
+    return paginate(db, query, paging)
 
 
 @router.post("/consultations", response_model=EncounterOut, status_code=201)

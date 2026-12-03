@@ -11,6 +11,7 @@ mistralai>=3.7,<4
 
 # Phase 4: ABDM HIP (gateway calls, JWT verification, ECDH/AES-GCM encryption)
 httpx>=0.27
+pillow>=10  # shrinks phone photos to fit the OCR.space upload limit
 cryptography>=42
 
 # testing

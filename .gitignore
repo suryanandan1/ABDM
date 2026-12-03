@@ -28,4 +28,7 @@ backend/tools/
 .idea/
 .DS_Store
 Thumbs.db
-.claude/settings.local.json
+.claude
+
+# Patient exports (spreadsheets with patient data)
+exports/

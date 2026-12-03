@@ -320,6 +320,27 @@ correction. Receptionists have no document access. The patient and the responsib
 hospital as the user. Any registered patient's documents can be added, including old papers from other hospitals.
 Once approved, validated and linked, a record made from a paper document is shared through ABDM like any other.
 
+### Registering a patient from their ABHA (patient approves in the ABHA app, no OTP)
+
+*Register patient → Get details from ABHA*: enter the patient's ABHA address or 14-digit ABHA number and click
+*Ask patient to share*. ABDM asks the patient to approve in their ABHA app; in this system that is the patient
+portal (signed in with their ABHA address) → *Consent requests* → *Share your basic details?*. Only the patient can
+approve or decline: no doctor, staff or administrator account can, not even in simulation. Only after approval does the hospital receive name, gender, date of birth, mobile, address and ABHA
+number; the form fills itself, and the registered patient's ABHA is marked verified (`abdm_profile_app`).
+
+- No OTP or SMS is used, so the flow has no per-message cost.
+- Doctors and receptionists can start it, from *Register patient* or from *Patients*: searching a 14-digit ABHA
+  number or ABHA address that is not registered at this hospital offers *Ask patient to share details*.
+- Basic details only: past treatment from other hospitals is never shared here. On the patient's page, *Request
+  records (HIU)* opens a consent request for specific reports, which the patient approves separately.
+- Only a hospital with an ABDM HIP ID can ask. A request expires after 10 minutes; approved details can be used once,
+  within 30 minutes, and only with the ABHA address and number exactly as shared.
+- If the person is already registered at this hospital, staff get a link to the existing record instead.
+- Every request, approval and decline is in the audit log. Health records are never part of this flow: they still
+  need the HIU consent request.
+- Simulation only so far: the ABHA accounts are the demo accounts (`backend/app/demo.py`) plus any ABHA verified at a
+  hospital on this network.
+
 ### 7. HIP: sharing this hospital's records through ABDM
 
 ```mermaid
@@ -537,7 +558,7 @@ to `MFA_REQUIRED_ROLES`. A forgotten password: `python scripts\reset_password.py
 | `PASSWORD_SCRYPT_N` | scrypt cost for password hashes (default 32768); older hashes are upgraded at the next sign-in |
 | `MFA_REQUIRED_ROLES`, `MFA_ISSUER` | Roles that must use two-step sign-in, e.g. `hospital_admin,doctor` (anyone can opt in); the name shown in authenticator apps |
 | `CORS_ORIGINS` | Frontend origins |
-| `OCR_SPACE_API_KEY`, `OCR_SPACE_ENGINE`, `OCR_SPACE_URL` | OCR.space reads PDFs and images (engine `2` by default; `https://api.ocr.space/parse/image`). Free plan: files up to 1 MB, PDFs up to 3 pages. Without a key, Mistral OCR is used if `MISTRAL_API_KEY` is set |
+| `OCR_SPACE_API_KEY`, `OCR_SPACE_ENGINE`, `OCR_SPACE_URL` | OCR.space reads PDFs and images (engine `3` by default — best for handwriting and ticked checkboxes — with automatic retry on engine `2`; `https://api.ocr.space/parse/image`). Free plan: files up to 1 MB, PDFs up to 3 pages; larger photos are compressed automatically (`OCR_SPACE_MAX_KB`). Without a key, Mistral OCR is used if `MISTRAL_API_KEY` is set |
 | `MISTRAL_API_KEY`, `AI_MODEL`, `AI_OCR_MODEL` | Optional Mistral AI for document extraction, HIU suggestions and assistant summaries (default `mistral-large-latest`, OCR `mistral-ocr-latest`). Without it, documents are filled by the OCR rules and the other AI features say they are unavailable |
 | `UPLOAD_DIR`, `MAX_UPLOAD_MB` | Uploaded documents |
 | `FHIR_VALIDATOR_JAR`, `JAVA_PATH` | HL7 validator (defaults to `backend/tools`) |

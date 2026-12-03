@@ -1,4 +1,4 @@
-from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from fastapi import APIRouter, Depends, HTTPException, Request
 from sqlalchemy import or_, select
 from sqlalchemy.orm import Session
 
@@ -6,7 +6,7 @@ from app.database import get_db
 from app.models import Doctor, User
 from app.schemas import DoctorCreate, DoctorOut, DoctorUpdate, Page
 from app.security import require
-from app.services import audit, changed_fields, commit, get_or_404, paginate
+from app.services import Paging, audit, changed_fields, commit, get_or_404, paginate
 
 router = APIRouter(prefix="/doctors", tags=["doctors"])
 
@@ -26,7 +26,7 @@ def validate_doctor(db: Session, hospital_id: int, data: dict, doctor_id: int | 
 
 @router.get("", response_model=Page[DoctorOut])
 def list_doctors(q: str | None = None, is_active: bool | None = None,
-                 page: int = Query(1, ge=1), page_size: int = Query(20, ge=1, le=100),
+                 paging: Paging = Depends(),
                  user: User = Depends(require("doctor:read")), db: Session = Depends(get_db)):
     query = select(Doctor).where(Doctor.hospital_id == user.hospital_id).order_by(Doctor.full_name)
     if q:
@@ -35,7 +35,7 @@ def list_doctors(q: str | None = None, is_active: bool | None = None,
                                 Doctor.department.ilike(like), Doctor.registration_number.ilike(like)))
     if is_active is not None:
         query = query.where(Doctor.is_active == is_active)
-    return paginate(db, query, page, page_size)
+    return paginate(db, query, paging)
 
 
 @router.get("/{doctor_id}", response_model=DoctorOut)

@@ -8,7 +8,7 @@ from app.database import get_db
 from app.models import AuditLog, Doctor, Encounter, LabOrder, LabReport, Patient, Role, User
 from app.schemas import AuditLogOut, DashboardOut, Page
 from app.security import PATIENT, permissions_for, require
-from app.services import paginate
+from app.services import Paging, paginate
 
 router = APIRouter(tags=["dashboard"])
 
@@ -58,4 +58,4 @@ def list_audit_logs(action: str | None = None, entity_type: str | None = None, e
         query = query.where(AuditLog.entity_id == entity_id)
     if user_id:
         query = query.where(AuditLog.user_id == user_id)
-    return paginate(db, query, page, page_size)
+    return paginate(db, query, Paging(page, page_size))
