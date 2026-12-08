@@ -1,3 +1,4 @@
+"""Request and response models of the API, with the checks on what users type in."""
 import re
 from datetime import date, datetime, timezone
 from typing import Annotated, Generic, Literal, TypeVar
@@ -6,84 +7,61 @@ from pydantic import AfterValidator, BaseModel, BeforeValidator, ConfigDict, Fie
 
 T = TypeVar("T")
 
-
 def _blank_to_none(value):
-    if isinstance(value, str):
-        value = value.strip()
-        return value or None
-    return value
+    return (value.strip() or None) if isinstance(value, str) else value
 
+def _match(pattern: str, message: str, clean=lambda v: v):
+    """A check that cleans the value, then raises `message` unless all of it matches `pattern`."""
+    def check(value: str) -> str:
+        value = clean(value)
+        if not re.fullmatch(pattern, value):
+            raise ValueError(message)
+        return value
+    return check
 
-def _as_utc(value: datetime) -> datetime:
-    return value.replace(tzinfo=timezone.utc) if value.tzinfo is None else value
-
-
-def normalize_mobile(value: str) -> str:
+def _mobile_digits(value: str) -> str:
+    """'+91 98765-43210' -> '9876543210': drop spaces, dashes, brackets and a +91, 91 or 0 in front."""
     digits = re.sub(r"[\s\-()]", "", value)
-    if digits.startswith("+91"):
-        digits = digits[3:]
-    elif len(digits) == 12 and digits.startswith("91"):
-        digits = digits[2:]
-    elif len(digits) == 11 and digits.startswith("0"):
-        digits = digits[1:]
-    if not re.fullmatch(r"[6-9]\d{9}", digits):
-        raise ValueError("Enter a valid 10-digit Indian mobile number")
-    return digits
-
-
-def normalize_abha_number(value: str) -> str:
-    digits = re.sub(r"[\s\-]", "", value)
-    if not re.fullmatch(r"\d{14}", digits):
-        raise ValueError("ABHA number must have 14 digits (e.g. 91-1234-5678-9012)")
-    return digits
-
-
-def normalize_abha_address(value: str) -> str:
-    value = value.lower()
-    if not re.fullmatch(r"[a-z0-9][a-z0-9._]{2,49}@[a-z]+", value):
-        raise ValueError("ABHA address must look like name@abdm")
-    return value
-
-
-def _check_email(value: str) -> str:
-    if not re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+", value):
-        raise ValueError("Enter a valid email address")
-    return value.lower()
-
-
-def _check_pincode(value: str) -> str:
-    if not re.fullmatch(r"[1-9]\d{5}", value):
-        raise ValueError("Pincode must be 6 digits")
-    return value
-
+    return re.sub(r"^(\+91|91|0)", "", digits) if len(digits) > 10 else digits
 
 def _check_password(value: str) -> str:
     if len(value) < 8 or not re.search(r"[A-Za-z]", value) or not re.search(r"\d", value):
         raise ValueError("Password must be at least 8 characters and contain letters and digits")
     return value
 
+def _if_given(check):
+    """Optional fields are checked only when they are filled in."""
+    return AfterValidator(lambda v: v and check(v))
 
-OptStr = Annotated[str | None, BeforeValidator(_blank_to_none)]
-Name = Annotated[str, BeforeValidator(_blank_to_none), Field(min_length=2, max_length=200)]
+normalize_mobile = _match(r"[6-9]\d{9}", "Enter a valid 10-digit Indian mobile number", _mobile_digits)
+normalize_abha_number = _match(r"\d{14}", "ABHA number must have 14 digits (e.g. 91-1234-5678-9012)",
+                               lambda v: re.sub(r"[\s\-]", "", v))
+normalize_abha_address = _match(r"[a-z0-9][a-z0-9._]{2,49}@[a-z]+", "ABHA address must look like name@abdm", str.lower)
+check_email = _match(r"[^@\s]+@[^@\s]+\.[^@\s]+", "Enter a valid email address", str.lower)
+check_pincode = _match(r"[1-9]\d{5}", "Pincode must be 6 digits")
+
+Blank = BeforeValidator(_blank_to_none)  # "" and "   " become None
+OptStr = Annotated[str | None, Blank]
+OptText = Annotated[Annotated[str, Field(max_length=5000)] | None, Blank]
+OptPhone = Annotated[Annotated[str, Field(max_length=20)] | None, Blank]
+OptMobile = Annotated[str | None, Blank, _if_given(normalize_mobile)]
+OptEmail = Annotated[str | None, Blank, _if_given(check_email)]
+OptPincode = Annotated[str | None, Blank, _if_given(check_pincode)]
+OptAbhaNumber = Annotated[str | None, Blank, _if_given(normalize_abha_number)]
+OptAbhaAddress = Annotated[str | None, Blank, _if_given(normalize_abha_address)]
+Name = Annotated[str, Blank, Field(min_length=2, max_length=200)]
+Username = Annotated[str, Field(pattern=r"^[a-zA-Z0-9._-]{3,50}$")]
+RegistrationNumber = Annotated[str, Field(min_length=3, max_length=50)]
 Mobile = Annotated[str, AfterValidator(normalize_mobile)]
-OptMobile = Annotated[str | None, BeforeValidator(_blank_to_none),
-                      AfterValidator(lambda v: v and normalize_mobile(v))]
-OptPhone = Annotated[Annotated[str, Field(max_length=20)] | None, BeforeValidator(_blank_to_none)]
-OptEmail = Annotated[str | None, BeforeValidator(_blank_to_none), AfterValidator(lambda v: v and _check_email(v))]
-OptPincode = Annotated[str | None, BeforeValidator(_blank_to_none), AfterValidator(lambda v: v and _check_pincode(v))]
-OptAbhaNumber = Annotated[str | None, BeforeValidator(_blank_to_none),
-                          AfterValidator(lambda v: v and normalize_abha_number(v))]
-OptAbhaAddress = Annotated[str | None, BeforeValidator(_blank_to_none),
-                           AfterValidator(lambda v: v and normalize_abha_address(v))]
 Password = Annotated[str, AfterValidator(_check_password)]
-UTCDateTime = Annotated[datetime, AfterValidator(_as_utc)]
+# times saved without a time zone are UTC
+UTCDateTime = Annotated[datetime, AfterValidator(lambda v: v.replace(tzinfo=timezone.utc) if v.tzinfo is None else v)]
 Gender = Literal["M", "F", "O", "U"]
 RoleCode = Literal["hospital_admin", "doctor", "receptionist", "health_info_staff"]
-
+ClinicalStatus = Literal["active", "recurrence", "inactive", "resolved"]
 
 class ORMModel(BaseModel):
     model_config = ConfigDict(from_attributes=True)
-
 
 class Page(BaseModel, Generic[T]):
     items: list[T]
@@ -91,32 +69,30 @@ class Page(BaseModel, Generic[T]):
     page: int
     page_size: int
 
-
 class LoginRequest(BaseModel):
     username: str
     password: str
     otp: str | None = None
 
-
 class ChangePasswordRequest(BaseModel):
     current_password: str
     new_password: Password
 
-
-class UserOut(ORMModel):
+class StaffBrief(ORMModel):
     id: int
     username: str
     full_name: str
+    is_active: bool
+
+class UserOut(StaffBrief):
     email: str | None
     phone: str | None
-    is_active: bool
     role_code: str
     role_name: str
     hospital_id: int | None
     mfa_enabled: bool = False
     last_login_at: UTCDateTime | None
     created_at: UTCDateTime
-
 
 class CurrentUser(UserOut):
     hospital_name: str | None
@@ -125,35 +101,28 @@ class CurrentUser(UserOut):
     mfa_setup_required: bool = False
     session_idle_minutes: int
 
-
 class TokenResponse(BaseModel):
     access_token: str
     token_type: str = "bearer"
     user: CurrentUser
 
-
 class MfaSetupOut(BaseModel):
     secret: str
     otpauth_uri: str
 
-
 class MfaCodeRequest(BaseModel):
     code: str
 
-
-class MfaDisableRequest(BaseModel):
+class MfaDisableRequest(MfaCodeRequest):
     password: str
-    code: str
-
 
 class StaffCreate(BaseModel):
-    username: Annotated[str, Field(pattern=r"^[a-zA-Z0-9._-]{3,50}$")]
+    username: Username
     password: Password
     full_name: Name
     email: OptEmail = None
     phone: OptPhone = None
     role: RoleCode
-
 
 class StaffUpdate(BaseModel):
     full_name: Name | None = None
@@ -163,13 +132,11 @@ class StaffUpdate(BaseModel):
     is_active: bool | None = None
     password: Password | None = None
 
-
 class RoleOut(ORMModel):
     code: str
     name: str
     description: str | None
     permissions: list[str] = []
-
 
 class HospitalUpdate(BaseModel):
     name: Name | None = None
@@ -183,7 +150,6 @@ class HospitalUpdate(BaseModel):
     pincode: OptPincode = None
     phone: OptPhone = None
     email: OptEmail = None
-
 
 class HospitalOut(ORMModel):
     id: int
@@ -201,22 +167,18 @@ class HospitalOut(ORMModel):
     email: str | None
     created_at: UTCDateTime
 
-
 class NetworkHospitalUpdate(HospitalUpdate):
     is_active: bool | None = None
 
-
 class FirstAdmin(BaseModel):
-    username: Annotated[str, Field(pattern=r"^[a-zA-Z0-9._-]{3,50}$")]
+    username: Username
     full_name: Name
     password: Password
-
 
 class NetworkHospitalCreate(HospitalUpdate):
     name: Name
     code: Annotated[str, Field(pattern=r"^[A-Za-z0-9]{2,10}$")]
     admin: FirstAdmin | None = None
-
 
 class HospitalStats(BaseModel):
     staff: int
@@ -225,26 +187,14 @@ class HospitalStats(BaseModel):
     patients: int
     shared_records: int
 
-
-class StaffBrief(ORMModel):
-    id: int
-    username: str
-    full_name: str
-    is_active: bool
-
-
 class NetworkHospitalOut(HospitalOut):
     is_active: bool
     stats: HospitalStats
     admins: list[StaffBrief]
 
-
-RegistrationNumber = Annotated[str, Field(min_length=3, max_length=50)]
-
-
-class DoctorBase(BaseModel):
+class DoctorCreate(BaseModel):
     full_name: Name
-    registration_number: Annotated[RegistrationNumber, BeforeValidator(_blank_to_none)]
+    registration_number: Annotated[RegistrationNumber, Blank]
     hpr_id: OptStr = None
     specialization: OptStr = None
     qualification: OptStr = None
@@ -253,23 +203,16 @@ class DoctorBase(BaseModel):
     email: OptEmail = None
     user_id: int | None = None
 
-
-class DoctorCreate(DoctorBase):
-    pass
-
-
-class DoctorUpdate(DoctorBase):
+class DoctorUpdate(DoctorCreate):
     full_name: Name | None = None
-    registration_number: Annotated[RegistrationNumber | None, BeforeValidator(_blank_to_none)] = None
+    registration_number: Annotated[RegistrationNumber | None, Blank] = None
     is_active: bool | None = None
 
-
-class DoctorOut(DoctorBase, ORMModel):
+class DoctorOut(DoctorCreate, ORMModel):
     id: int
     is_active: bool
     username: str | None = None
     created_at: UTCDateTime
-
 
 class PatientFields(BaseModel):
     full_name: Name
@@ -297,10 +240,7 @@ class PatientFields(BaseModel):
     def year_of_birth(self) -> int | None:
         if self.date_of_birth:
             return self.date_of_birth.year
-        if self.age is not None:
-            return date.today().year - self.age
-        return None
-
+        return None if self.age is None else date.today().year - self.age
 
 class PatientCreate(PatientFields):
     confirm_not_duplicate: bool = False
@@ -313,17 +253,14 @@ class PatientCreate(PatientFields):
             raise ValueError("Provide either date of birth or age")
         return self
 
-
 class PatientUpdate(PatientFields):
     full_name: Name | None = None
     gender: Gender | None = None
     mobile: Mobile | None = None
 
-
 class AbhaVerifyRequest(BaseModel):
     method: Literal["physical_abha_card", "abha_app_profile"]
     note: Annotated[str, Field(min_length=5, max_length=300)]
-
 
 class PatientSummary(ORMModel):
     id: int
@@ -337,7 +274,6 @@ class PatientSummary(ORMModel):
     abha_address: str | None
     abha_verified: bool
     created_at: UTCDateTime
-
 
 class PatientOut(PatientSummary):
     address_line: str | None
@@ -353,12 +289,10 @@ class PatientOut(PatientSummary):
     registered_by_name: str | None = None
     updated_at: UTCDateTime
 
-
 class DuplicateCandidate(BaseModel):
     patient: PatientSummary
     level: Literal["exact", "likely", "possible"]
     reasons: list[str]
-
 
 class AuditLogOut(ORMModel):
     id: int
@@ -371,7 +305,6 @@ class AuditLogOut(ORMModel):
     user_name: str | None = None
     created_at: UTCDateTime
 
-
 class DashboardStats(BaseModel):
     total_patients: int
     patients_today: int
@@ -380,12 +313,10 @@ class DashboardStats(BaseModel):
     active_staff: int
     consultations_today: int
 
-
 class DashboardOut(BaseModel):
     stats: DashboardStats
     recent_patients: list[PatientSummary]
     recent_activity: list[AuditLogOut]
-
 
 VITAL_SIGNS = {
     "temperature": ("Body temperature", "8310-5", "Cel", 30, 45), "pulse": ("Heart rate", "8867-4", "/min", 20, 250),
@@ -414,18 +345,13 @@ FREQUENCIES = {
     "WEEKLY": ("Once a week", {"frequency": 1, "period": 1, "periodUnit": "wk"}),
     "SOS": ("When required", None), "STAT": ("Immediately, once", {"count": 1}),
 }
-
-OptText = Annotated[Annotated[str, Field(max_length=5000)] | None, BeforeValidator(_blank_to_none)]
-Text300 = Annotated[str, BeforeValidator(_blank_to_none), Field(min_length=1, max_length=300)]
 Vitals = create_model("Vitals", **{
     key: (float | None, Field(None, ge=low, le=high, description=f"{label} ({unit})"))
     for key, (label, _loinc, unit, low, high) in VITAL_SIGNS.items()
 })
 
-
 class ReasonRequest(BaseModel):
     reason: Annotated[str, Field(min_length=3, max_length=300)]
-
 
 class DoctorBrief(ORMModel):
     id: int
@@ -433,7 +359,6 @@ class DoctorBrief(ORMModel):
     registration_number: str
     specialization: str | None
     qualification: str | None
-
 
 class RecordMeta(ORMModel):
     status: str
@@ -444,30 +369,25 @@ class RecordMeta(ORMModel):
     created_at: UTCDateTime
     updated_at: UTCDateTime
 
-
 class ConditionIn(BaseModel):
-    display: Text300
+    display: Annotated[str, Blank, Field(min_length=1, max_length=300)]
     code: Annotated[Annotated[str, Field(pattern=r"^[A-Z][0-9]{2}(\.[0-9A-Z]{1,4})?$")] | None,
                     BeforeValidator(lambda v: _blank_to_none(v.upper()) if isinstance(v, str) else v)] = None
-    clinical_status: Literal["active", "recurrence", "inactive", "resolved"] = "active"
+    clinical_status: ClinicalStatus = "active"
     verification_status: Literal["provisional", "confirmed", "differential"] = "provisional"
     onset_date: date | None = None
     note: OptStr = None
-
 
 class ConditionOut(ConditionIn, ORMModel):
     id: int
     encounter_id: int
 
-
 class ConditionStatusUpdate(BaseModel):
-    clinical_status: Literal["active", "recurrence", "inactive", "resolved"]
-
+    clinical_status: ClinicalStatus
 
 class EncounterCreate(BaseModel):
     patient_id: int
     visit_at: datetime | None = None
-
 
 class EncounterUpdate(BaseModel):
     visit_at: datetime | None = None
@@ -480,7 +400,6 @@ class EncounterUpdate(BaseModel):
     follow_up_date: date | None = None
     doctor_notes: OptText = None
     diagnoses: list[ConditionIn] | None = None
-
 
 class EncounterOut(RecordMeta):
     id: int
@@ -497,29 +416,24 @@ class EncounterOut(RecordMeta):
     doctor_notes: str | None
     conditions: list[ConditionOut]
 
-
 class PrescriptionItemIn(BaseModel):
-    medicine_name: Annotated[str, BeforeValidator(_blank_to_none), Field(min_length=2, max_length=200)]
-    dosage: Annotated[str, BeforeValidator(_blank_to_none), Field(min_length=1, max_length=100)]
+    medicine_name: Name
+    dosage: Annotated[str, Blank, Field(min_length=1, max_length=100)]
     route: Literal[tuple(ROUTES)]
     frequency: Literal[tuple(FREQUENCIES)]
     duration_days: Annotated[int, Field(ge=1, le=365)]
     quantity: Annotated[int | None, Field(ge=1, le=10000)] = None
     instructions: OptStr = None
 
-
 class PrescriptionIn(BaseModel):
     items: Annotated[list[PrescriptionItemIn], Field(min_length=1)]
     notes: OptText = None
 
-
 class PrescriptionCreate(PrescriptionIn):
     encounter_id: int
 
-
 class PrescriptionItemOut(PrescriptionItemIn, ORMModel):
     id: int
-
 
 class PrescriptionOut(RecordMeta):
     id: int
@@ -530,13 +444,11 @@ class PrescriptionOut(RecordMeta):
     notes: str | None
     items: list[PrescriptionItemOut]
 
-
 class PatientHistory(BaseModel):
     patient: PatientOut
     active_conditions: list[ConditionOut]
     consultations: list[EncounterOut]
     prescriptions: list[PrescriptionOut]
-
 
 class DocumentUpdate(BaseModel):
     document_type: Literal["prescription", "lab_report", "opd_consultation", "discharge_summary",
@@ -544,7 +456,6 @@ class DocumentUpdate(BaseModel):
     patient_id: int | None = None
     author_doctor_id: int | None = None
     data: dict | None = None
-
 
 class DocumentSummary(RecordMeta):
     id: int
@@ -556,7 +467,6 @@ class DocumentSummary(RecordMeta):
     extraction_status: str
     extraction_error: str | None
 
-
 class DocumentOut(DocumentSummary):
     author_doctor: DoctorBrief | None
     ai_model: str | None
@@ -567,11 +477,9 @@ class DocumentOut(DocumentSummary):
     warnings: list[str] = []
     fhir_record_id: int | None = None
 
-
 class FhirGenerate(BaseModel):
     source_type: Literal["consultation", "prescription", "document"]
     source_id: int
-
 
 class FhirRecordSummary(ORMModel):
     id: int
@@ -585,7 +493,6 @@ class FhirRecordSummary(ORMModel):
     validated_at: UTCDateTime | None
     generated_at: UTCDateTime
     hip_eligible: bool
-
 
 class FhirRecordOut(FhirRecordSummary):
     bundle: dict

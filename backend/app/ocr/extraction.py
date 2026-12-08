@@ -1,9 +1,10 @@
+"""The shape of an extracted clinical record, and reading the text out of an uploaded document."""
 import xml.etree.ElementTree as ET
 import zipfile
 from io import BytesIO
 from typing import Generic, Iterator, Literal, TypeVar
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel
 
 from app.ocr import engine
 
@@ -11,15 +12,15 @@ DocumentType = Literal["prescription", "lab_report", "opd_consultation", "discha
                        "immunization", "wellness", "clinical_note", "other"]
 IMAGE_TYPES = {"image/jpeg", "image/png", "image/gif", "image/webp"}
 DOCX_TYPE = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
-UNCERTAIN_BELOW = 0.8
+UNCERTAIN_BELOW = 0.8  # values the parser is less sure of than this are shown to staff for checking
 
 F = TypeVar("F")
 
 
 class AIField(BaseModel):
-    value: str | None = Field(description="The value exactly as documented, or null if the document does not state it")
-    confidence: float = Field(description="0 to 1: probability the value was read and assigned correctly")
-    evidence: str | None = Field(description="Short verbatim quote from the document where the value appears")
+    value: str | None  # the value as written, or None if the document does not say
+    confidence: float  # 0 to 1: how sure the parser is
+    evidence: str | None  # the line of the document the value came from
 
 
 class ReviewField(BaseModel):
@@ -64,7 +65,7 @@ class EncounterDetails(BaseModel, Generic[F]):
 
 class Diagnosis(BaseModel, Generic[F]):
     text: F
-    icd10_code: F = Field(description="Only if an ICD-10 code is printed in the document")
+    icd10_code: F  # only if the document prints one
 
 
 class Allergy(BaseModel, Generic[F]):
@@ -93,7 +94,7 @@ class LabResult(BaseModel, Generic[F]):
     value: F
     unit: F
     reference_range: F
-    flag: F = Field(description="Abnormal flag as printed (H, L, *), if any")
+    flag: F  # abnormal flag as printed: H, L or *
     panel_name: F
 
 
@@ -125,6 +126,7 @@ class ReviewedRecord(Extraction[ReviewField]):
 
 
 def iter_fields(model: BaseModel, path: str = "") -> Iterator[tuple[str, ReviewField]]:
+    """Every field of a record with its path, e.g. ("medications[0].dosage", field)."""
     for name in type(model).model_fields:
         value = getattr(model, name)
         items = value if isinstance(value, list) else [value]
@@ -137,6 +139,7 @@ def iter_fields(model: BaseModel, path: str = "") -> Iterator[tuple[str, ReviewF
 
 
 def refresh_status(record: ReviewedRecord) -> ReviewedRecord:
+    """Mark each field missing, uncertain or extracted; confident parser values are accepted automatically."""
     for _, f in iter_fields(record):
         if f.value is None or f.review == "rejected":
             f.status = "missing"
@@ -151,29 +154,21 @@ def refresh_status(record: ReviewedRecord) -> ReviewedRecord:
 
 
 def to_reviewed(extraction: Extraction[AIField]) -> ReviewedRecord:
-    def convert(node):
-        if isinstance(node, dict):
-            if set(node) == {"value", "confidence", "evidence"}:
-                return {**node, "source": "ai", "review": "pending"}
-            return {k: convert(v) for k, v in node.items()}
-        if isinstance(node, list):
-            return [convert(v) for v in node]
-        return node
-    return refresh_status(ReviewedRecord.model_validate(convert(extraction.model_dump())))
+    """Extracted values -> a record for staff to review."""
+    record = ReviewedRecord.model_validate(extraction.model_dump())
+    for _, f in iter_fields(record):
+        f.source = "ai"
+    return refresh_status(record)
 
 
 def blank_record(document_type: str = "other") -> ReviewedRecord:
-    def build(cls, **extra):
-        values = {}
-        for name, f in cls.model_fields.items():
-            if f.annotation is ReviewField:
-                values[name] = ReviewField()
-            elif getattr(f.annotation, "__origin__", None) is list:
-                values[name] = []
-            elif isinstance(f.annotation, type) and issubclass(f.annotation, BaseModel):
-                values[name] = build(f.annotation)
-        return cls(**values, **extra)
-    return build(ReviewedRecord, document_type=document_type)
+    """An empty record for staff to fill in by hand (used when extraction fails)."""
+    def blank(model):
+        return {name: {} for name in model.model_fields}  # {} becomes an empty ReviewField
+    return ReviewedRecord.model_validate({
+        "document_type": document_type, "document_date": {}, "report_conclusion": {}, "notes": {},
+        "patient": blank(PatientDetails), "doctor": blank(DoctorDetails), "encounter": blank(EncounterDetails),
+        "diagnoses": [], "allergies": [], "vitals": [], "medications": [], "lab_results": [], "immunizations": []})
 
 
 def value(f: ReviewField | None) -> str | None:
