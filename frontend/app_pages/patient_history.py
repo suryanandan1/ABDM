@@ -1,7 +1,7 @@
 import streamlit as st
 
 import api
-from ui import (CONSULTATION, LAB_ORDER, PRESCRIPTION, fmt_date, fmt_datetime, load, patient_banner, query_id, terminology,
+from ui import (CONSULTATION, PRESCRIPTION, fmt_date, fmt_datetime, load, patient_banner, query_id, terminology,
                 unit_label)
 
 patient_id = query_id()
@@ -9,7 +9,7 @@ history = load(lambda: api.get(f"/patients/{patient_id}/history"))
 terms = terminology()
 
 patient_banner(history["patient"])
-st.caption("Shows finalized consultations, approved prescriptions and approved laboratory reports only.")
+st.caption("Shows finalized consultations and approved prescriptions only.")
 
 left, right = st.columns([1, 2])
 with left:
@@ -53,15 +53,3 @@ with right:
             with st.container(horizontal=True):
                 for p in history["prescriptions"]:
                     st.page_link(PRESCRIPTION, label=f"Prescription #{p['id']}", query_params={"id": str(p["id"])})
-    with st.container(border=True):
-        st.markdown("**Laboratory reports**")
-        if not history["lab_orders"]:
-            st.caption("No approved reports.")
-        for o in history["lab_orders"]:
-            st.page_link(LAB_ORDER, query_params={"id": str(o["id"])}, icon=":material/science:",
-                         label=f"{o['test']['name']} · {fmt_date((o.get('report') or {}).get('approved_at') or o['created_at'])}")
-            results = (o.get("report") or {}).get("results", [])
-            st.markdown(" · ".join(
-                (f":red[{r['name']}: {r['value']}{' ' + r['unit'] if r['unit'] else ''} ({r['interpretation']})]"
-                 if r.get("interpretation") and r["interpretation"] != "N"
-                 else f"{r['name']}: {r['value']}{' ' + r['unit'] if r['unit'] else ''}") for r in results))

@@ -2,7 +2,7 @@ import streamlit as st
 
 import api
 from patient_form import patient_form
-from ui import (ASSISTANT, GENDERS, PATIENT_HISTORY, abha_badge, age_of, can, fmt_date, fmt_datetime, load, query_id, run,
+from ui import (GENDERS, PATIENT_HISTORY, abha_badge, age_of, can, fmt_date, fmt_datetime, load, query_id, run,
                 go, show_flash_inline, start_consultation, user)
 
 VERIFY_METHODS = {"physical_abha_card": "Physical ABHA card checked", "abha_app_profile": "ABHA app profile shown by patient"}
@@ -39,7 +39,6 @@ with st.container(horizontal=True, vertical_alignment="center"):
 with st.container(horizontal=True):
     if can("clinical:read"):
         st.page_link(PATIENT_HISTORY, label="Medical history", query_params={"id": str(patient_id)}, icon=":material/history:")
-        st.page_link(ASSISTANT, label="Patient assistant", query_params={"id": str(patient_id)}, icon=":material/auto_awesome:")
     if can("consultation:write") and user().get("doctor_id"):
         if st.button("Start consultation", icon=":material/assignment_add:"):
             start_consultation(patient_id)
@@ -85,36 +84,6 @@ with right, st.container(border=True):
                 st.rerun()
         elif st.button("Record verification", icon=":material/verified:"):
             verify_dialog()
-
-if can("clinical:read"):
-    with st.container(border=True):
-        st.markdown("**Assistant briefing**")
-        try:
-            overview = api.get(f"/assistant/patients/{patient_id}/overview")
-        except api.ApiError as exc:
-            st.warning(str(exc))
-        else:
-            b = overview["briefing"]
-            st.caption(f"Documented history you can access ({', '.join(b['scope'])}). Not a diagnosis.")
-            cols = st.columns(2)
-            sections = [
-                ("Active conditions", b["active_conditions"],
-                 lambda l: l["text"] + (f" ({l['certainty']})" if l.get("certainty") != "confirmed" else "")),
-                ("Recent consultations", b["recent_consultations"],
-                 lambda l: f"{fmt_date(l['date'])}: {l['text']}" + (f" — {', '.join(l['diagnoses'])}" if l.get("diagnoses") else "")),
-                ("Previous prescriptions", b["previous_prescriptions"], lambda l: f"{fmt_date(l['date'])}: {l['text']}"),
-                ("Recent laboratory results", b["recent_lab_results"], lambda l: f"{fmt_date(l['date'])}: {l['text']}"),
-                ("External records", b["external_records"], lambda l: f"{fmt_date(l['date'])}: {l['text']}"),
-            ]
-            for i, (title, lines, render) in enumerate(sections):
-                with cols[i % 2]:
-                    st.markdown(f"**{title}**")
-                    if not lines:
-                        st.caption("None recorded.")
-                    for line in lines:
-                        st.markdown(f"- {render(line)} `{line['source_id']}`")
-            if b["missing_information"]:
-                st.info("Missing: " + "; ".join(b["missing_information"]))
 
 if can("audit:read"):
     with st.container(border=True):

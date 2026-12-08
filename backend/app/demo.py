@@ -23,7 +23,6 @@ STAFF = {
          {"registration_number": "KMC-58817", "specialization": "Endocrinology", "qualification": "MBBS, MD",
           "department": "Medicine"}),
         ("gvh.reception", "Ravi Gowda", "receptionist", None),
-        ("gvh.labtech", "Deepa Hegde", "lab_technician", None),
         ("gvh.hims", "Sanjay Murthy", "health_info_staff", None),
     ],
     "RMC": [
@@ -35,7 +34,6 @@ STAFF = {
          {"registration_number": "DMC-66930", "specialization": "Pulmonology", "qualification": "MBBS, MD",
           "department": "Chest Medicine"}),
         ("rmc.reception", "Pooja Arora", "receptionist", None),
-        ("rmc.labtech", "Amit Chauhan", "lab_technician", None),
         ("rmc.hims", "Neelam Bhatia", "health_info_staff", None),
     ],
 }

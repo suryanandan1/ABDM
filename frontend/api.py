@@ -6,7 +6,7 @@ import requests
 import streamlit as st
 
 BASE_URL = os.environ.get("ABDM_API_URL", "http://127.0.0.1:8000/api").rstrip("/")
-TIMEOUT = 900  # HL7 validation and AI extraction can take minutes
+TIMEOUT = 900  # HL7 validation and OCR can take minutes
 
 
 class ApiError(Exception):

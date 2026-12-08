@@ -6,7 +6,7 @@ st.space("large")
 _, middle, _ = st.columns([1, 1.3, 1])
 with middle:
     st.title("ABDM Hospital", anchor=False, icon=":material/local_hospital:", text_alignment="center")
-    st.caption("Hospital records, lab work and ABDM health data exchange in one place.", text_alignment="center")
+    st.caption("Hospital records and ABDM health data exchange in one place.", text_alignment="center")
     st.space("small")
     if reason := st.session_state.pop("signed_out_reason", None):
         st.info(reason, icon=":material/schedule:")

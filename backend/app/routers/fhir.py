@@ -19,7 +19,7 @@ from app.config import settings
 from app.database import get_db
 from app.ocr.extraction import ReviewedRecord, value
 from app.fhir import ICD10, VITAL_SIGNS, ClinicalContent
-from app.models import ClinicalDocument, Encounter, FhirRecord, LabOrder, Prescription, User, utcnow
+from app.models import ClinicalDocument, Encounter, FhirRecord, Prescription, User, utcnow
 from app.schemas import FhirGenerate, FhirRecordOut, FhirRecordSummary, Page
 from app.security import require
 from app.services import Paging, audit, get_or_404, paginate
@@ -62,7 +62,7 @@ def medication(i) -> dict:
             "duration_days": i.duration_days, "quantity": i.quantity, "instructions": i.instructions}
 
 
-def consultation_source(e: Encounter, prescriptions: list[Prescription], orders: list[LabOrder]):
+def consultation_source(e: Encounter, prescriptions: list[Prescription]):
     warnings = []
     follow_up = " ".join(filter(None, [e.follow_up_instructions,
                                        f"Review on {e.follow_up_date.isoformat()}." if e.follow_up_date else None]))
@@ -74,8 +74,6 @@ def consultation_source(e: Encounter, prescriptions: list[Prescription], orders:
         observations=[{"name": VITAL_SIGNS[k][0], "key": k, "value": v} for k, v in (e.vitals or {}).items()
                       if v is not None and k in VITAL_SIGNS],
         medications=[medication(i) for p in prescriptions if p.doctor_id == e.doctor_id for i in p.items],
-        orders=[{"name": o.test.name, "status": "completed" if o.status == "completed" else "active", "priority": o.priority,
-                 "authored": o.created_at, "note": o.clinical_notes} for o in orders if o.doctor_id == e.doctor_id],
         text={"chief_complaint": e.chief_complaint, "history": e.history_present_illness, "findings": e.clinical_findings,
               "plan": e.treatment_plan, "follow_up": follow_up})
     return content, e.patient, e.doctor, [], warnings
@@ -87,20 +85,6 @@ def prescription_source(p: Prescription):
         encounter={"start": p.encounter.visit_at, "status": "finished" if p.encounter.status == "approved" else "in-progress"},
         medications=[medication(i) for i in p.items], text={"notes": p.notes})
     return content, p.patient, p.doctor, [], []
-
-
-def lab_order_source(o: LabOrder):
-    r = o.report
-    results = [{"name": x.name, "value": x.value, "value_num": x.value_numeric, "unit": x.unit, "ref_low": x.ref_low,
-                "ref_high": x.ref_high, "ref_text": x.ref_text, "interpretation": x.interpretation} for x in r.results]
-    content = ClinicalContent(
-        record_type="DiagnosticReportRecord", key=f"lab-order-{o.id}", title=f"Laboratory report: {o.test.name}",
-        date=r.approved_at, encounter={"start": o.created_at},
-        orders=[{"name": o.test.name, "status": "completed", "priority": o.priority, "authored": o.created_at,
-                 "note": o.clinical_notes, "requester": o.doctor_id}],
-        reports=[{"name": o.test.name, "results": results, "conclusion": r.conclusion, "issued": r.approved_at,
-                  "effective": o.sample_collected_at, "interpreter": r.approved_by_doctor_id}])
-    return content, o.patient, r.approved_by_doctor, [o.doctor], []
 
 
 def number(text: str | None) -> float | None:
@@ -254,18 +238,15 @@ def validate(bundle: dict) -> tuple[str, list[dict], str]:
 
 
 def load_source(db: Session, user: User, source_type: str, source_id: int):
-    model = {"consultation": Encounter, "prescription": Prescription, "lab_order": LabOrder}.get(source_type, ClinicalDocument)
+    model = {"consultation": Encounter, "prescription": Prescription}.get(source_type, ClinicalDocument)
     item = get_or_404(db, model, source_id, user.hospital_id)
-    approved = (item.report is not None and item.report.status == "approved") if source_type == "lab_order" \
-        else item.status == "approved"
-    if not approved:
+    if item.status != "approved":
         raise HTTPException(409, "Only approved records can be converted to FHIR")
     if source_type == "consultation":
         prescriptions = db.scalars(select(Prescription).where(Prescription.encounter_id == item.id,
                                                               Prescription.status == "approved")).all()
-        orders = db.scalars(select(LabOrder).where(LabOrder.encounter_id == item.id, LabOrder.status != "cancelled")).all()
-        return consultation_source(item, prescriptions, orders)
-    return {"prescription": prescription_source, "lab_order": lab_order_source}.get(source_type, document_source)(item)
+        return consultation_source(item, prescriptions)
+    return {"prescription": prescription_source}.get(source_type, document_source)(item)
 
 
 def store_record(db: Session, user: User, source_type: str, source_id: int, request: Request | None = None) -> FhirRecord:

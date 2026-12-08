@@ -5,7 +5,7 @@ from ui import (DOCUMENT, DOCUMENT_TYPES, can, flash, fmt_datetime, go, open_lin
                 show_error, status_label)
 
 TABS = {"In review": "draft,rejected", "Awaiting approval": "pending_approval", "Approved": "approved", "All": ""}
-EXTRACTION = {"pending": "AI extracting…", "completed": "Extracted", "failed": "Manual entry"}
+EXTRACTION = {"pending": "Reading document…", "completed": "Extracted", "failed": "Manual entry"}
 TYPES = {"pdf": "application/pdf", "jpg": "image/jpeg", "jpeg": "image/jpeg", "png": "image/png", "gif": "image/gif",
          "webp": "image/webp", "txt": "text/plain",
          "docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document"}
@@ -13,8 +13,8 @@ TYPES = {"pdf": "application/pdf", "jpg": "image/jpeg", "jpeg": "image/jpeg", "p
 
 @st.dialog("Upload clinical document", width="large")
 def upload_dialog() -> None:
-    st.info("PDF (text or scanned), JPG, PNG, WEBP, DOCX or TXT, up to 20 MB. The document is sent to the configured AI "
-            "provider for extraction; every value is reviewed by staff before approval.", icon=":material/info:")
+    st.info("PDF (text or scanned), JPG, PNG, WEBP, DOCX or TXT, up to 20 MB. Scans and photos are read with OCR.space "
+            "and split into fields; every value is reviewed by staff before approval.", icon=":material/info:")
     file = st.file_uploader("Document", type=list(TYPES), max_upload_size=20)
     patient = patient_picker("upload_doc", "Patient (optional)")
     st.caption("The patient can also be linked during review.")

@@ -37,7 +37,7 @@ def provenance(f: dict) -> str:
     if f.get("source") == "manual":
         return "Manual"
     pct = round((f.get("confidence") or 0) * 100)
-    return f"AI {pct}%" + (" ✓" if f.get("review") == "accepted" else " ⚠ check" if f.get("status") == "uncertain" else "")
+    return f"OCR {pct}%" + (" ✓" if f.get("review") == "accepted" else " ⚠ check" if f.get("status") == "uncertain" else "")
 
 
 def manual(value) -> dict:
@@ -54,7 +54,7 @@ def field_table(fields: dict[str, dict], key: str) -> dict[str, dict]:
     edited = st.data_editor(df, hide_index=True, disabled=not editable or ["Field", "From", "Evidence"], key=key,
                             column_config={"Value": st.column_config.TextColumn("Value", width="large"),
                                            "Review": st.column_config.SelectboxColumn("Review", options=REVIEW, required=True,
-                                                                                      help="Accept or reject an AI suggestion")})
+                                                                                      help="Accept or reject the value read from the document")})
     out = {}
     for name, (_, row) in zip(names, edited.iterrows()):
         original = fields[name]
@@ -64,11 +64,11 @@ def field_table(fields: dict[str, dict], key: str) -> dict[str, dict]:
 
 
 def list_table(rows: list[dict], keys: list[str], key: str) -> list[dict]:
-    """Repeating rows (medicines, lab results, ...): one row per item; ticking 'Accept AI values' accepts its AI fields."""
+    """Repeating rows (medicines, lab results, ...): one row per item; ticking 'Accept OCR values' accepts its OCR fields."""
     df = pd.DataFrame([{**{k: r.get(k, {}).get("value") for k in keys},
                         "From": ", ".join(sorted({provenance(r[k]) for k in keys if k in r and r[k].get("value") is not None})),
-                        "Accept AI values": all(r[k].get("review") != "pending" or r[k].get("source") != "ai" for k in keys if k in r)}
-                       for r in rows], columns=[*keys, "From", "Accept AI values"])
+                        "Accept OCR values": all(r[k].get("review") != "pending" or r[k].get("source") != "ai" for k in keys if k in r)}
+                       for r in rows], columns=[*keys, "From", "Accept OCR values"])
     edited = st.data_editor(df, hide_index=True, num_rows="dynamic" if editable else "fixed",
                             disabled=not editable or ["From"], key=key,
                             column_config={k: st.column_config.TextColumn(humanize(k)) for k in keys})
@@ -81,7 +81,7 @@ def list_table(rows: list[dict], keys: list[str], key: str) -> list[dict]:
             f = (original or {}).get(k)
             if f is None or value != f.get("value"):
                 item[k] = manual(value)
-            elif row["Accept AI values"] and f.get("source") == "ai" and f.get("review") == "pending":
+            elif row["Accept OCR values"] and f.get("source") == "ai" and f.get("review") == "pending":
                 item[k] = {**f, "review": "accepted"}
             else:
                 item[k] = f
@@ -94,7 +94,7 @@ def list_table(rows: list[dict], keys: list[str], key: str) -> list[dict]:
 with st.container(horizontal=True, vertical_alignment="center"):
     st.subheader(doc["file_name"], anchor=False)
     status_badge(doc["status"])
-    st.badge({"pending": "AI extracting…", "completed": "Extracted", "failed": "Manual entry"}.get(doc["extraction_status"], ""),
+    st.badge({"pending": "Reading document…", "completed": "Extracted", "failed": "Manual entry"}.get(doc["extraction_status"], ""),
              color="blue" if doc["extraction_status"] == "pending" else "gray")
     if doc.get("fhir_record_id") and can("fhir:read"):
         st.page_link(FHIR_RECORD, label="FHIR preview", query_params={"id": str(doc["fhir_record_id"])}, icon=":material/data_object:")
@@ -109,8 +109,8 @@ with st.container(horizontal=True, vertical_alignment="center"):
 if doc.get("status_reason"):
     st.warning(f"{'Returned for correction' if doc['status'] == 'rejected' else 'Cancelled'}: {doc['status_reason']}")
 if doc["extraction_status"] == "failed":
-    st.warning(f"AI extraction failed ({doc.get('extraction_error')}). Enter the information manually.")
-    if editable and st.button("Try AI extraction again", icon=":material/auto_awesome:"):
+    st.warning(f"Reading the document failed ({doc.get('extraction_error')}). Enter the information manually.")
+    if editable and st.button("Try reading again", icon=":material/refresh:"):
         run(lambda: api.post(f"/documents/{doc_id}/extract"), "Extraction started.")
         st.rerun()
 
@@ -137,14 +137,14 @@ with right:
     if doc["extraction_status"] == "pending":
         @st.fragment(run_every=3)
         def wait_for_extraction() -> None:
-            st.info("The AI is reading the document. This page refreshes when it finishes.", icon=":material/hourglass_top:")
+            st.info("OCR is reading the document. This page refreshes when it finishes.", icon=":material/hourglass_top:")
             if api.get(f"/documents/{doc_id}")["extraction_status"] != "pending":
                 st.rerun(scope="app")
         wait_for_extraction()
         st.stop()
 
     with st.container(border=True):
-        try:  # roles without doctor:read (lab technicians) see the field without the list, as in React
+        try:  # roles without doctor:read see the field without the list, as in React
             doctors = api.get("/doctors", is_active=True, page_size=100)["items"]
         except api.ApiError:
             doctors = [doc["author_doctor"]] if doc.get("author_doctor") else []
@@ -184,7 +184,7 @@ with right:
             st.info("Before submitting:\n" + "\n".join(f"- {r}" for r in doc["requirements"]))
         counts = doc.get("review_counts") or {}
         with st.container(horizontal=True):
-            st.badge(f"{counts.get('ai', 0)} from AI", color="green")
+            st.badge(f"{counts.get('ai', 0)} from OCR", color="green")
             st.badge(f"{counts.get('manual', 0)} entered manually", color="blue")
             st.badge(f"{counts.get('uncertain_pending', 0)} low-confidence to review", color="orange")
             if doc.get("ai_model"):

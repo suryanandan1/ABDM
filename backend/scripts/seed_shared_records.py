@@ -18,9 +18,9 @@ from app.services import audit
 from init_db import DEMO_PASSWORD
 
 TEAM = {
-    demo.PRIMARY: {"hims": "hims", "labtech": "labtech"},
-    "GVH": {"hims": "gvh.hims", "labtech": "gvh.labtech"},
-    "RMC": {"hims": "rmc.hims", "labtech": "rmc.labtech"},
+    demo.PRIMARY: {"hims": "hims"},
+    "GVH": {"hims": "gvh.hims"},
+    "RMC": {"hims": "rmc.hims"},
 }
 AMLODIPINE = {"medicine_name": "Amlodipine 5 mg tablet", "dosage": "1 tablet", "route": "oral", "frequency": "OD",
               "duration_days": 30, "quantity": 30, "instructions": "In the morning"}
@@ -36,25 +36,25 @@ VISITS = [
     ("GVH", "surya@abdm", "gvh.shetty", "gvh.kulkarni",
      {"chief_complaint": "Chest discomfort on climbing stairs", "vitals": {"pulse": 88, "systolic_bp": 148, "diastolic_bp": 94},
       "diagnoses": [HYPERTENSION], "treatment_plan": "Start amlodipine; low-salt diet; review with lipid profile"},
-     [AMLODIPINE], ("LIPID", {"CHOL": "236", "TG": "182", "HDL": "38", "LDL": "158"}, "Raised total and LDL cholesterol; low HDL")),
+     [AMLODIPINE]),
     ("GVH", "ramesh.kumar@abdm", "gvh.kulkarni", "gvh.shetty",
      {"chief_complaint": "Follow-up of type 2 diabetes", "vitals": {"pulse": 76, "systolic_bp": 128, "diastolic_bp": 82},
       "diagnoses": [DIABETES], "treatment_plan": "Continue metformin; repeat fasting glucose in 3 months"},
-     [METFORMIN], ("FBS", {"GLU": "142"}, "Fasting glucose above target")),
+     [METFORMIN]),
     ("RMC", "surya@abdm", "rmc.sheikh", "rmc.malhotra",
      {"chief_complaint": "Cough and fever for five days",
       "vitals": {"temperature": 38.4, "pulse": 96, "respiratory_rate": 20, "spo2": 97},
       "diagnoses": [VIRAL], "treatment_plan": "Rest, fluids, paracetamol as needed; return if breathless"},
-     [PARACETAMOL], ("CBC", {"HB": "13.8", "WBC": "11.6", "PLT": "210"}, "Mild leucocytosis")),
+     [PARACETAMOL]),
     ("RMC", "sita.devi@abdm", "rmc.malhotra", "rmc.sheikh",
      {"chief_complaint": "Headache and high blood pressure at a pharmacy check",
       "vitals": {"pulse": 82, "systolic_bp": 152, "diastolic_bp": 96}, "diagnoses": [HYPERTENSION],
       "treatment_plan": "Start amlodipine; home blood pressure log"},
-     [AMLODIPINE], ("CBC", {"HB": "11.2", "WBC": "6.4", "PLT": "290"}, "Haemoglobin slightly low")),
+     [AMLODIPINE]),
     (demo.PRIMARY, "ramesh.kumar@abdm", "dr.mehta", "dr.rao",
      {"chief_complaint": "Increased thirst and frequent urination", "vitals": {"pulse": 80, "systolic_bp": 134, "diastolic_bp": 86},
       "diagnoses": [DIABETES], "treatment_plan": "Start metformin; diet advice"},
-     [METFORMIN], ("FBS", {"GLU": "168"}, "Raised fasting glucose")),
+     [METFORMIN]),
 ]
 
 
@@ -95,24 +95,15 @@ def patient_at(db, hospital: Hospital, address: str) -> Patient | None:
     return db.scalar(select(Patient).where(Patient.hospital_id == hospital.id, Patient.abha_address == address))
 
 
-def record_visit(api: Api, code: str, patient: Patient, doctor: str, approver: str, consultation: dict,
-                 medicines: list[dict], lab: tuple) -> list[tuple[str, int]]:
-    labtech = TEAM[code]["labtech"]
+def record_visit(api: Api, patient: Patient, doctor: str, consultation: dict,
+                 medicines: list[dict]) -> list[tuple[str, int]]:
     visit = api("POST", "/consultations", doctor, {"patient_id": patient.id})
     api("PUT", f"/consultations/{visit['id']}", doctor, consultation)
     rx = api("POST", "/prescriptions", doctor, {"encounter_id": visit["id"], "items": medicines})
     api("POST", f"/prescriptions/{rx['id']}/submit", doctor)
     api("POST", f"/prescriptions/{rx['id']}/approve", doctor)
-    test_code, results, conclusion = lab
-    test = next(t for t in api("GET", "/lab/tests", labtech) if t["code"] == test_code)
-    order = api("POST", "/lab/orders", doctor, {"encounter_id": visit["id"], "test_ids": [test["id"]]})[0]
     api("POST", f"/consultations/{visit['id']}/finalize", doctor)
-    api("POST", f"/lab/orders/{order['id']}/sample", labtech, {})
-    api("PUT", f"/lab/orders/{order['id']}/report", labtech,
-        {"results": [{"code": k, "value": v} for k, v in results.items()], "conclusion": conclusion})
-    api("POST", f"/lab/orders/{order['id']}/report/submit", labtech)
-    api("POST", f"/lab/orders/{order['id']}/report/approve", approver)
-    return [("consultation", visit["id"]), ("prescription", rx["id"]), ("lab_order", order["id"])]
+    return [("consultation", visit["id"]), ("prescription", rx["id"])]
 
 
 def validate_all(record_ids: list[int], workers: int) -> None:
@@ -158,7 +149,7 @@ def main() -> None:
         hospital_ids = {code: h.id for code, h in hospitals.items()}
 
         new_records = []
-        for code, address, doctor, approver, consultation, medicines, lab in VISITS:
+        for code, address, doctor, approver, consultation, medicines in VISITS:
             hospital = hospitals[code]
             patient = patient_at(db, hospital, address)
             if patient is None:
@@ -178,12 +169,12 @@ def main() -> None:
                 print(f"  {hospital.code}: cannot sign in as {doctor} with the demo password "
                       f"(password changed or two-step sign-in); {usable[0]} sees the patient instead")
             doctor, approver = usable[0], usable[-1]
-            sources = record_visit(api, code, patient, doctor, approver, consultation, medicines, lab)
+            sources = record_visit(api, patient, doctor, consultation, medicines)
             for source_type, source_id in sources:
                 record = api("POST", "/fhir/records", TEAM[code]["hims"], {"source_type": source_type, "source_id": source_id})
                 new_records.append(record["id"])
             print(f"  {hospital.code}: {patient.full_name} ({address}) seen by {doctor}: consultation, prescription, "
-                  f"{lab[0]} report, {len(sources)} FHIR documents")
+                  f"{len(sources)} FHIR documents")
         db.expire_all()
         pending = [r.id for r in db.scalars(select(FhirRecord).where(
             FhirRecord.hospital_id.in_(TEAM_BY_HOSPITAL_ID), FhirRecord.validation_status != "valid"))]

@@ -3,7 +3,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.database import get_db
-from app.models import Condition, Encounter, LabOrder, Patient, Prescription, User, utcnow
+from app.models import Condition, Encounter, Patient, Prescription, User, utcnow
 from app.schemas import (FREQUENCIES, ROUTES, VITAL_SIGNS, ConditionOut, ConditionStatusUpdate, EncounterCreate, EncounterOut,
                          EncounterUpdate, Page, PatientHistory, ReasonRequest)
 from app.security import get_current_user, require
@@ -130,10 +130,8 @@ def patient_history(patient_id: int, request: Request,
     prescriptions = db.scalars(select(Prescription).where(
         Prescription.patient_id == patient.id, Prescription.status == "approved")
         .order_by(Prescription.prescription_date.desc(), Prescription.id.desc())).all()
-    lab_orders = db.scalars(select(LabOrder).where(
-        LabOrder.patient_id == patient.id, LabOrder.status == "completed").order_by(LabOrder.created_at.desc())).all()
     active = [c for e in consultations for c in e.conditions if c.clinical_status in ("active", "recurrence")]
     audit(db, user, "patient.history_view", "patient", patient.id, request=request)
     db.commit()
     return {"patient": patient, "active_conditions": active, "consultations": consultations,
-            "prescriptions": prescriptions, "lab_orders": lab_orders}
+            "prescriptions": prescriptions}

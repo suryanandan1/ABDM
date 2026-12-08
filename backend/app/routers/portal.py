@@ -12,8 +12,8 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.database import get_db
-from app.models import AbhaProfileRequest, Encounter, HiuConsentRequest, Hospital, LabOrder, LabReport, Patient, Prescription, Role, User
-from app.schemas import ConditionOut, DoctorBrief, LabResultOut, ORMModel, PrescriptionItemOut, UTCDateTime
+from app.models import AbhaProfileRequest, Encounter, HiuConsentRequest, Hospital, Patient, Prescription, Role, User
+from app.schemas import ConditionOut, DoctorBrief, ORMModel, PrescriptionItemOut, UTCDateTime
 from app.security import PATIENT, hash_password, require
 from app.services import audit
 
@@ -59,15 +59,6 @@ class PortalPrescription(ORMModel):
     doctor: DoctorBrief
     notes: str | None
     items: list[PrescriptionItemOut]
-
-
-class PortalLabReport(ORMModel):
-    id: int
-    test_name: str
-    ordered_at: UTCDateTime
-    approved_at: UTCDateTime | None
-    conclusion: str | None
-    results: list[LabResultOut]
 
 
 class ConsentOut(ORMModel):
@@ -125,17 +116,11 @@ def hospital_record(db: Session, patient: Patient) -> dict:
     prescriptions = db.scalars(select(Prescription).where(Prescription.patient_id == patient.id,
                                                           Prescription.status == APPROVED)
                                .order_by(Prescription.prescription_date.desc(), Prescription.id.desc())).all()
-    reports = db.execute(select(LabOrder, LabReport).join(LabReport, LabReport.order_id == LabOrder.id).where(
-        LabOrder.patient_id == patient.id, LabReport.status == APPROVED).order_by(LabOrder.created_at.desc())).all()
     return {
         "hospital_name": db.get(Hospital, patient.hospital_id).name,
         "profile": PortalProfile.model_validate(patient).model_dump(),
         "visits": [PortalVisit.model_validate(v).model_dump() for v in visits],
         "prescriptions": [PortalPrescription.model_validate(p).model_dump() for p in prescriptions],
-        "lab_reports": [PortalLabReport(id=r.id, test_name=o.test.name, ordered_at=o.created_at, approved_at=r.approved_at,
-                                        conclusion=r.conclusion,
-                                        results=[LabResultOut.model_validate(x) for x in r.results]).model_dump()
-                        for o, r in reports],
     }
 
 

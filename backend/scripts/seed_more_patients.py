@@ -3,7 +3,7 @@
   * 75 one-time patients: registered at their home hospital, one visit there.
   * 25 frequent patients: registered at their home hospital and one other, 7-9 visits for different purposes
     spread over the last two years (most at home, the rest at the other hospital).
-Every visit: a finalised consultation, an approved prescription and (for most purposes) an approved lab report,
+Every visit: a finalised consultation, an approved prescription 
 recorded through the API as the hospital's own staff, turned into FHIR documents, checked with the HL7 validator
 (in batches: one validator run checks many documents), then the patient's ABHA is verified and the records linked.
 Every patient (old and new) gets a portal sign-in: username = ABHA address, password PORTAL_PASSWORD.
@@ -31,7 +31,7 @@ from app import demo, fhir
 from app.config import settings
 from app.database import SessionLocal
 from app.main import app
-from app.models import (Condition, Encounter, FhirRecord, Hospital, LabOrder, LabReport, Patient, Prescription, User,
+from app.models import (Condition, Encounter, FhirRecord, Hospital, Patient, Prescription, User,
                         utcnow)
 from app.routers.fhir import describe, issue, validator_available
 from app.routers.portal import create_patient_account
@@ -40,11 +40,9 @@ from app.services import audit
 
 PORTAL_PASSWORD = "Surya@2003"
 STAFF = {  # username of each role at each demo hospital
-    "CGH": {"reception": "reception", "doctors": ["dr.mehta", "dr.rao"], "labtech": "labtech", "hims": "hims"},
-    "GVH": {"reception": "gvh.reception", "doctors": ["gvh.shetty", "gvh.kulkarni"], "labtech": "gvh.labtech",
-            "hims": "gvh.hims"},
-    "RMC": {"reception": "rmc.reception", "doctors": ["rmc.malhotra", "rmc.sheikh"], "labtech": "rmc.labtech",
-            "hims": "rmc.hims"},
+    "CGH": {"reception": "reception", "doctors": ["dr.mehta", "dr.rao"], "hims": "hims"},
+    "GVH": {"reception": "gvh.reception", "doctors": ["gvh.shetty", "gvh.kulkarni"], "hims": "gvh.hims"},
+    "RMC": {"reception": "rmc.reception", "doctors": ["rmc.malhotra", "rmc.sheikh"], "hims": "rmc.hims"},
 }
 
 
@@ -57,48 +55,40 @@ def dx(display, code, status="confirmed"):
     return {"display": display, "code": code, "verification_status": status}
 
 
-# Purposes of a visit: complaint, vitals, diagnosis, plan, medicines, optional lab (test, results, conclusion)
+# Purposes of a visit: complaint, vitals, diagnosis, plan, medicines
 PURPOSES = [
     ("Fever and body ache for three days", {"temperature": 38.6, "pulse": 98}, dx("Viral infection, unspecified", "B34.9", "provisional"),
-     "Rest, fluids, paracetamol as needed", [med("Paracetamol 650 mg tablet", "1 tablet", "TDS", 5, 15, "After food")],
-     ("CBC", {"HB": "13.1", "WBC": "10.8", "PLT": "180"}, "Counts within normal limits")),
+     "Rest, fluids, paracetamol as needed", [med("Paracetamol 650 mg tablet", "1 tablet", "TDS", 5, 15, "After food")]),
     ("Follow-up of type 2 diabetes", {"pulse": 78, "systolic_bp": 130, "diastolic_bp": 84}, dx("Type 2 diabetes mellitus", "E11.9"),
-     "Continue metformin; diet and walking", [med("Metformin 500 mg tablet", "1 tablet", "BD", 90, 180, "After meals")],
-     ("FBS", {"GLU": "146"}, "Fasting glucose above target")),
+     "Continue metformin; diet and walking", [med("Metformin 500 mg tablet", "1 tablet", "BD", 90, 180, "After meals")]),
     ("High blood pressure on home monitoring", {"pulse": 84, "systolic_bp": 154, "diastolic_bp": 96}, dx("Essential (primary) hypertension", "I10"),
-     "Start amlodipine; low-salt diet; home BP log", [med("Amlodipine 5 mg tablet", "1 tablet", "OD", 30, 30, "In the morning")],
-     ("LIPID", {"CHOL": "228", "TG": "170", "HDL": "41", "LDL": "150"}, "Borderline high cholesterol")),
+     "Start amlodipine; low-salt diet; home BP log", [med("Amlodipine 5 mg tablet", "1 tablet", "OD", 30, 30, "In the morning")]),
     ("Wheezing and breathlessness at night", {"pulse": 92, "respiratory_rate": 22, "spo2": 95}, dx("Asthma, unspecified", "J45.909"),
      "Inhaler technique explained; avoid triggers", [med("Salbutamol 100 mcg inhaler", "2 puffs", "SOS", 30, 1, "When breathless", "inhalation")],
      None),
     ("Burning urination for two days", {"temperature": 37.9, "pulse": 88}, dx("Urinary tract infection, site not specified", "N39.0", "provisional"),
-     "Plenty of water; complete the antibiotic course", [med("Nitrofurantoin 100 mg capsule", "1 capsule", "BD", 5, 10, "After food")],
-     ("URINE-RM", {"PROT": "Trace", "SUGAR": "Negative"}, "Trace protein; suggest culture if symptoms persist")),
+     "Plenty of water; complete the antibiotic course", [med("Nitrofurantoin 100 mg capsule", "1 capsule", "BD", 5, 10, "After food")]),
     ("Tiredness and weight gain", {"pulse": 64, "systolic_bp": 124, "diastolic_bp": 80}, dx("Hypothyroidism, unspecified", "E03.9"),
-     "Start levothyroxine; recheck in 6 weeks", [med("Levothyroxine 50 mcg tablet", "1 tablet", "OD", 42, 42, "Empty stomach")],
-     ("CBC", {"HB": "11.6", "WBC": "6.2", "PLT": "260"}, "Mild anaemia")),
+     "Start levothyroxine; recheck in 6 weeks", [med("Levothyroxine 50 mcg tablet", "1 tablet", "OD", 42, 42, "Empty stomach")]),
     ("Lower back pain after lifting", {"pulse": 80, "systolic_bp": 126, "diastolic_bp": 82}, dx("Low back pain", "M54.5"),
-     "Back exercises; avoid heavy lifting", [med("Diclofenac 50 mg tablet", "1 tablet", "BD", 5, 10, "After food")], None),
+     "Back exercises; avoid heavy lifting", [med("Diclofenac 50 mg tablet", "1 tablet", "BD", 5, 10, "After food")]),
     ("Acidity and upper abdominal burning", {"pulse": 76, "systolic_bp": 120, "diastolic_bp": 78}, dx("Gastritis, unspecified", "K29.7"),
-     "Small frequent meals; avoid spicy food", [med("Pantoprazole 40 mg tablet", "1 tablet", "OD", 14, 14, "Before breakfast")], None),
+     "Small frequent meals; avoid spicy food", [med("Pantoprazole 40 mg tablet", "1 tablet", "OD", 14, 14, "Before breakfast")]),
     ("Itchy red rash on both arms", {"temperature": 36.9, "pulse": 74}, dx("Dermatitis, unspecified", "L30.9", "provisional"),
-     "Avoid new soaps; moisturise", [med("Cetirizine 10 mg tablet", "1 tablet", "HS", 7, 7, "At night")], None),
+     "Avoid new soaps; moisturise", [med("Cetirizine 10 mg tablet", "1 tablet", "HS", 7, 7, "At night")]),
     ("Cut on left hand from a kitchen knife", {"pulse": 86, "systolic_bp": 122, "diastolic_bp": 80}, dx("Open wound of hand", "S61.9"),
-     "Wound cleaned and dressed; dressing every two days", [med("Amoxicillin 500 mg capsule", "1 capsule", "TDS", 5, 15, "After food")], None),
+     "Wound cleaned and dressed; dressing every two days", [med("Amoxicillin 500 mg capsule", "1 capsule", "TDS", 5, 15, "After food")]),
     ("Cough with yellow sputum for a week", {"temperature": 38.1, "pulse": 94, "respiratory_rate": 20, "spo2": 96},
      dx("Acute bronchitis, unspecified", "J20.9", "provisional"), "Steam inhalation; antibiotic course",
-     [med("Azithromycin 500 mg tablet", "1 tablet", "OD", 3, 3, "One hour before food")],
-     ("CBC", {"HB": "13.4", "WBC": "12.9", "PLT": "240"}, "Raised white cell count")),
+     [med("Azithromycin 500 mg tablet", "1 tablet", "OD", 3, 3, "One hour before food")]),
     ("Dizziness and fatigue", {"pulse": 102, "systolic_bp": 108, "diastolic_bp": 70}, dx("Iron deficiency anaemia, unspecified", "D50.9"),
-     "Iron-rich diet; iron supplement for three months", [med("Ferrous sulphate 200 mg tablet", "1 tablet", "OD", 90, 90, "After lunch")],
-     ("CBC", {"HB": "9.4", "WBC": "7.1", "PLT": "310"}, "Low haemoglobin")),
+     "Iron-rich diet; iron supplement for three months", [med("Ferrous sulphate 200 mg tablet", "1 tablet", "OD", 90, 90, "After lunch")]),
     ("Headache on one side with nausea", {"pulse": 82, "systolic_bp": 128, "diastolic_bp": 84}, dx("Migraine, unspecified", "G43.9"),
-     "Regular sleep; headache diary", [med("Naproxen 250 mg tablet", "1 tablet", "SOS", 10, 10, "At onset of headache")], None),
+     "Regular sleep; headache diary", [med("Naproxen 250 mg tablet", "1 tablet", "SOS", 10, 10, "At onset of headache")]),
     ("Knee pain while climbing stairs", {"pulse": 78, "systolic_bp": 136, "diastolic_bp": 86}, dx("Primary osteoarthritis of knee", "M17.1"),
-     "Quadriceps exercises; weight reduction", [med("Paracetamol 500 mg tablet", "1 tablet", "BD", 10, 20, "After food")], None),
+     "Quadriceps exercises; weight reduction", [med("Paracetamol 500 mg tablet", "1 tablet", "BD", 10, 20, "After food")]),
     ("Routine health check-up", {"pulse": 72, "systolic_bp": 118, "diastolic_bp": 76}, dx("General medical examination", "Z00.0"),
-     "No active complaints; yearly check-up advised", [med("Vitamin D3 60000 IU capsule", "1 capsule", "WEEKLY", 56, 8, "With milk")],
-     ("LIPID", {"CHOL": "182", "TG": "128", "HDL": "48", "LDL": "108"}, "Lipids near target")),
+     "No active complaints; yearly check-up advised", [med("Vitamin D3 60000 IU capsule", "1 capsule", "WEEKLY", 56, 8, "With milk")]),
 ]
 
 
@@ -158,7 +148,7 @@ def register(api: Api, db, hospital: Hospital, code: str, person: dict) -> Patie
     return db.get(Patient, created["id"])
 
 
-def backdate(db, encounter_id: int, rx_id: int, order_id: int | None, when: datetime) -> None:
+def backdate(db, encounter_id: int, rx_id: int, when: datetime) -> None:
     later = when + timedelta(minutes=40)
     db.execute(update(Encounter).where(Encounter.id == encounter_id).values(
         visit_at=when, created_at=when, approved_at=later, updated_at=later))
@@ -166,22 +156,16 @@ def backdate(db, encounter_id: int, rx_id: int, order_id: int | None, when: date
         created_at=when, updated_at=later, onset_date=when.date()))
     db.execute(update(Prescription).where(Prescription.id == rx_id).values(
         prescription_date=when.date(), created_at=when, approved_at=later, updated_at=later))
-    if order_id:
-        report_at = when + timedelta(days=1, hours=2)
-        db.execute(update(LabOrder).where(LabOrder.id == order_id).values(
-            created_at=when, sample_collected_at=when + timedelta(minutes=30), updated_at=report_at))
-        db.execute(update(LabReport).where(LabReport.order_id == order_id).values(
-            created_at=report_at, approved_at=report_at, updated_at=report_at))
     db.commit()
 
 
 def record_visit(api: Api, db, code: str, patient: Patient, when: datetime, purpose: tuple, turn: int) -> list | None:
-    complaint, vitals, diagnosis, plan, medicines, lab = purpose
+    complaint, vitals, diagnosis, plan, medicines = purpose
     if db.scalar(select(Encounter.id).where(Encounter.patient_id == patient.id, Encounter.chief_complaint == complaint,
                                             Encounter.status == "approved")):
         return None  # already recorded on an earlier run
     doctors, team = STAFF[code]["doctors"], STAFF[code]
-    doctor, approver = doctors[turn % 2], doctors[(turn + 1) % 2]
+    doctor = doctors[turn % 2]
     visit = api("POST", "/consultations", doctor, {"patient_id": patient.id})
     api("PUT", f"/consultations/{visit['id']}", doctor, {
         "visit_at": when.isoformat(), "chief_complaint": complaint, "vitals": vitals, "diagnoses": [diagnosis],
@@ -189,20 +173,9 @@ def record_visit(api: Api, db, code: str, patient: Patient, when: datetime, purp
     rx = api("POST", "/prescriptions", doctor, {"encounter_id": visit["id"], "items": medicines})
     api("POST", f"/prescriptions/{rx['id']}/submit", doctor)
     api("POST", f"/prescriptions/{rx['id']}/approve", doctor)
-    order = None
-    if lab:
-        test_code, results, conclusion = lab
-        test = next(t for t in api("GET", "/lab/tests", team["labtech"]) if t["code"] == test_code)
-        order = api("POST", "/lab/orders", doctor, {"encounter_id": visit["id"], "test_ids": [test["id"]]})[0]
     api("POST", f"/consultations/{visit['id']}/finalize", doctor)
-    if order:
-        api("POST", f"/lab/orders/{order['id']}/sample", team["labtech"], {})
-        api("PUT", f"/lab/orders/{order['id']}/report", team["labtech"],
-            {"results": [{"code": k, "value": v} for k, v in results.items()], "conclusion": conclusion})
-        api("POST", f"/lab/orders/{order['id']}/report/submit", team["labtech"])
-        api("POST", f"/lab/orders/{order['id']}/report/approve", approver)
-    backdate(db, visit["id"], rx["id"], order and order["id"], when)
-    sources = [("consultation", visit["id"]), ("prescription", rx["id"])] + ([("lab_order", order["id"])] if order else [])
+    backdate(db, visit["id"], rx["id"], when)
+    sources = [("consultation", visit["id"]), ("prescription", rx["id"])]
     return [api("POST", "/fhir/records", team["hims"], {"source_type": t, "source_id": i})["id"] for t, i in sources]
 
 

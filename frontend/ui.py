@@ -16,9 +16,7 @@ STATUS = {  # label, badge colour
     # clinical records
     "draft": ("Draft", "gray"), "pending_approval": ("Pending approval", "orange"), "approved": ("Approved", "green"),
     "rejected": ("Rejected", "red"), "cancelled": ("Cancelled", "gray"),
-    # lab orders
-    "ordered": ("Ordered", "blue"), "sample_collected": ("Sample collected", "blue"),
-    "in_progress": ("Results in progress", "orange"), "completed": ("Completed", "green"),
+    "completed": ("Completed", "green"),
     # consent / exchange
     "pending_consent": ("Waiting for patient", "orange"), "requested": ("Requested", "blue"),
     "granted": ("Granted", "blue"), "retrieving": ("Retrieving", "blue"), "received": ("Received", "green"),
@@ -41,8 +39,8 @@ DOCUMENT_TYPES = {
 }
 
 # Hidden detail pages, opened with an ?id= like the React routes (/patients/5, /consultations/12, ...)
-PATIENT, PATIENT_HISTORY, ASSISTANT = "app_pages/patient.py", "app_pages/patient_history.py", "app_pages/assistant.py"
-CONSULTATION, PRESCRIPTION, LAB_ORDER = "app_pages/consultation.py", "app_pages/prescription.py", "app_pages/lab_order.py"
+PATIENT, PATIENT_HISTORY = "app_pages/patient.py", "app_pages/patient_history.py"
+CONSULTATION, PRESCRIPTION = "app_pages/consultation.py", "app_pages/prescription.py"
 DOCUMENT, FHIR_RECORD, NETWORK_HOSPITAL = "app_pages/document.py", "app_pages/fhir_record.py", "app_pages/network_hospital.py"
 
 

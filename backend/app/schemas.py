@@ -78,7 +78,7 @@ OptAbhaAddress = Annotated[str | None, BeforeValidator(_blank_to_none),
 Password = Annotated[str, AfterValidator(_check_password)]
 UTCDateTime = Annotated[datetime, AfterValidator(_as_utc)]
 Gender = Literal["M", "F", "O", "U"]
-RoleCode = Literal["hospital_admin", "doctor", "receptionist", "lab_technician", "health_info_staff"]
+RoleCode = Literal["hospital_admin", "doctor", "receptionist", "health_info_staff"]
 
 
 class ORMModel(BaseModel):
@@ -379,8 +379,6 @@ class DashboardStats(BaseModel):
     active_doctors: int
     active_staff: int
     consultations_today: int
-    lab_orders_open: int
-    lab_reports_awaiting_approval: int
 
 
 class DashboardOut(BaseModel):
@@ -533,110 +531,11 @@ class PrescriptionOut(RecordMeta):
     items: list[PrescriptionItemOut]
 
 
-class LabParameter(BaseModel):
-    code: Annotated[str, Field(pattern=r"^[A-Za-z0-9_]{1,30}$")]
-    name: Text300
-    unit: OptStr = None
-    ref_low: float | None = None
-    ref_high: float | None = None
-    ref_text: OptStr = None
-
-    @model_validator(mode="after")
-    def check_range(self):
-        self.code = self.code.upper()
-        if self.ref_low is not None and self.ref_high is not None and self.ref_low > self.ref_high:
-            raise ValueError(f"{self.name}: reference low must not exceed high")
-        return self
-
-
-class LabTestIn(BaseModel):
-    code: Annotated[str, Field(pattern=r"^[A-Za-z0-9_-]{2,30}$")]
-    name: Text300
-    category: OptStr = None
-    sample_type: Text300
-    parameters: Annotated[list[LabParameter], Field(min_length=1)]
-    is_active: bool = True
-
-    @model_validator(mode="after")
-    def unique_codes(self):
-        self.code = self.code.upper()
-        codes = [p.code for p in self.parameters]
-        if len(codes) != len(set(codes)):
-            raise ValueError("Parameter codes must be unique within a test")
-        return self
-
-
-class LabTestOut(LabTestIn, ORMModel):
-    id: int
-
-
-class LabOrderCreate(BaseModel):
-    encounter_id: int
-    test_ids: Annotated[list[int], Field(min_length=1)]
-    priority: Literal["routine", "urgent", "stat"] = "routine"
-    clinical_notes: OptStr = None
-
-
-class SampleCollect(BaseModel):
-    sample_barcode: OptStr = None
-    collected_at: datetime | None = None
-    notes: OptStr = None
-
-
-class LabResultIn(BaseModel):
-    code: str
-    value: OptStr = None
-    interpretation: Literal["N", "L", "H", "A"] | None = None
-
-
-class LabReportIn(BaseModel):
-    results: list[LabResultIn]
-    conclusion: OptText = None
-
-
-class LabResultOut(ORMModel):
-    code: str
-    name: str
-    value: str
-    value_numeric: float | None
-    unit: str | None
-    ref_low: float | None
-    ref_high: float | None
-    ref_text: str | None
-    interpretation: str | None
-
-
-class LabReportOut(RecordMeta):
-    id: int
-    conclusion: str | None
-    results: list[LabResultOut]
-
-
-class LabOrderOut(ORMModel):
-    id: int
-    encounter_id: int
-    patient: PatientSummary
-    doctor: DoctorBrief
-    test: LabTestOut
-    priority: str
-    clinical_notes: str | None
-    status: str
-    status_reason: str | None
-    sample_status: str
-    sample_barcode: str | None
-    sample_collected_at: UTCDateTime | None
-    sample_collected_by_name: str | None
-    sample_notes: str | None
-    created_at: UTCDateTime
-    report: LabReportOut | None
-
-
 class PatientHistory(BaseModel):
     patient: PatientOut
     active_conditions: list[ConditionOut]
     consultations: list[EncounterOut]
     prescriptions: list[PrescriptionOut]
-    lab_orders: list[LabOrderOut]
 
 
 class DocumentUpdate(BaseModel):
@@ -670,7 +569,7 @@ class DocumentOut(DocumentSummary):
 
 
 class FhirGenerate(BaseModel):
-    source_type: Literal["consultation", "prescription", "lab_order", "document"]
+    source_type: Literal["consultation", "prescription", "document"]
     source_id: int
 
 

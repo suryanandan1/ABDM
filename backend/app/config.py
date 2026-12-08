@@ -23,10 +23,7 @@ class Settings(BaseSettings):
     admin_username: str = "admin"
     admin_password: str | None = None
 
-    mistral_api_key: str | None = None
-    ai_model: str = "mistral-large-latest"
-    ai_ocr_model: str = "mistral-ocr-latest"
-    # OCR.space (https://ocr.space/ocrapi). When the key is set it does the OCR instead of Mistral.
+    # OCR.space (https://ocr.space/ocrapi) reads uploaded PDFs and images.
     # Free key: 1 MB per file, 3 PDF pages. PRO keys come with their own endpoint URL.
     ocr_space_api_key: str | None = None
     ocr_space_url: str = "https://api.ocr.space/parse/image"

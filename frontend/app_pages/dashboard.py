@@ -26,15 +26,13 @@ with st.container(horizontal=True):
 
 st.subheader("Work waiting", anchor=False, icon=":material/pending_actions:")
 with st.container(horizontal=True):
-    metric("Open lab orders", s["lab_orders_open"], ":material/science:")
-    metric("Lab reports to approve", s["lab_reports_awaiting_approval"], ":material/fact_check:")
     if can("document:read"):
         try:
             docs_waiting = api.get("/documents", status="pending_approval", page_size=1)["total"]
         except api.ApiError:
             docs_waiting = "–"
         metric("Documents to approve", docs_waiting, ":material/document_scanner:",
-               "Uploaded documents submitted for a doctor's approval. Open AI documents → Awaiting approval.")
+               "Uploaded documents submitted for a doctor's approval. Open Documents (OCR) → Awaiting approval.")
     metric("Active doctors", s["active_doctors"], ":material/medical_services:")
     metric("Active staff", s["active_staff"], ":material/badge:")
 

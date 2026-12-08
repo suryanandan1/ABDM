@@ -5,7 +5,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.database import get_db
-from app.models import AuditLog, Doctor, Encounter, LabOrder, LabReport, Patient, Role, User
+from app.models import AuditLog, Doctor, Encounter, Patient, Role, User
 from app.schemas import AuditLogOut, DashboardOut, Page
 from app.security import PATIENT, permissions_for, require
 from app.services import Paging, paginate
@@ -32,8 +32,6 @@ def dashboard(user: User = Depends(require("dashboard:view")), db: Session = Dep
             "active_staff": count(User, User.is_active.is_(True), User.role.has(Role.code != PATIENT)),
             "consultations_today": count(Encounter, Encounter.visit_at >= start_of_day,
                                          Encounter.status != "cancelled"),
-            "lab_orders_open": count(LabOrder, LabOrder.status.in_(("ordered", "sample_collected", "in_progress"))),
-            "lab_reports_awaiting_approval": count(LabReport, LabReport.status == "pending_approval"),
         },
         "recent_patients": db.scalars(select(Patient).where(Patient.hospital_id == hid)
                                       .order_by(Patient.created_at.desc()).limit(5)).all()

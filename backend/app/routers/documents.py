@@ -12,7 +12,7 @@ from app.ocr import parser as ocr_parser
 from app.config import settings
 from app.database import SessionLocal, get_db
 from app.ocr.extraction import (DOCX_TYPE, AIField, Extraction, ExtractionError, ReviewedRecord, blank_record, document_text,
-                            extract, iter_fields, read_text, refresh_status, to_reviewed, value)
+                            iter_fields, read_text, refresh_status, to_reviewed, value)
 from app.models import ClinicalDocument, Doctor, FhirRecord, Patient, User
 from app.routers.fhir import store_record
 from app.schemas import DocumentOut, DocumentSummary, DocumentUpdate, Page, ReasonRequest
@@ -35,14 +35,10 @@ def run_extraction(document_id: int, user_id: int) -> None:
         doc = db.get(ClinicalDocument, document_id)
         try:
             data = (settings.upload_dir / doc.storage_name).read_bytes()
-            if not settings.mistral_api_key:
-                # No AI model: split the OCR text into fields with rules; staff review every value as usual
-                doc.text = read_text(data, doc.content_type)
-                record = to_reviewed(Extraction[AIField].model_validate(ocr_parser.parse(doc.text)))
-                doc.ai_model = "OCR.space + rules" if settings.ocr_space_api_key else "Rules"
-            else:
-                record = extract(data, doc.content_type, doc.file_name)
-                doc.ai_model = settings.ai_model
+            # OCR.space reads the text, then rules split it into fields; staff review every value
+            doc.text = read_text(data, doc.content_type)
+            record = to_reviewed(Extraction[AIField].model_validate(ocr_parser.parse(doc.text)))
+            doc.ai_model = "OCR.space + rules" if doc.content_type == "application/pdf" or doc.content_type.startswith("image/")                 else "Rules"
             doc.ai_output = doc.data = record.model_dump(mode="json")
             doc.document_type, doc.extraction_status, doc.extraction_error = record.document_type, "completed", None
         except Exception as exc:
@@ -51,7 +47,7 @@ def run_extraction(document_id: int, user_id: int) -> None:
             doc.extraction_status, doc.extraction_error = "failed", str(exc)[:500]
             doc.data = doc.data or blank_record(doc.document_type).model_dump(mode="json")
         audit(db, db.get(User, user_id), "document.extract", "document", doc.id,
-              {"status": doc.extraction_status, "model": settings.ai_model})
+              {"status": doc.extraction_status, "model": doc.ai_model})
         db.commit()
 
 

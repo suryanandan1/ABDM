@@ -61,17 +61,3 @@ for record in data["hospitals"]:
                           for i in rx["items"]], hide_index=True, alt="Prescribed medicines")
             if rx.get("notes"):
                 st.caption(rx["notes"])
-
-    st.subheader("Lab reports", anchor=False)
-    if not record["lab_reports"]:
-        st.caption("No approved lab reports.")
-    for r in record["lab_reports"]:
-        with st.container(border=True):
-            st.markdown(f"**{r['test_name']}** · {fmt_date(r['approved_at'] or r['ordered_at'])}")
-            st.dataframe([{
-                "Test": x["name"], "Result": f"{x['value']} {x['unit'] or ''}".strip(),
-                "Normal range": x["ref_text"] or " – ".join(str(n) for n in (x["ref_low"], x["ref_high"]) if n is not None),
-                "Flag": {"H": "High", "L": "Low"}.get(x["interpretation"] or "", "")} for x in r["results"]],
-                hide_index=True, alt=f"{r['test_name']} results")
-            if r.get("conclusion"):
-                st.markdown(f"**Conclusion:** {r['conclusion']}")

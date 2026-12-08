@@ -30,7 +30,7 @@ user = st.session_state.auth["user"]
 MENU = {
     "": [
         ("portal:view", "app_pages/my_record.py", "My health record", ":material/favorite:",
-         "Your details and the visits, prescriptions and lab reports your doctors approved, from every hospital."),
+         "Your details and the visits and prescriptions your doctors approved, from every hospital."),
         ("portal:view", "app_pages/my_consents.py", "Consent requests", ":material/verified_user:",
          "Hospitals asking to see your records. Approve, deny, or revoke a consent you gave."),
         ("network:manage", "app_pages/network.py", "Hospitals", ":material/apartment:",
@@ -48,15 +48,9 @@ MENU = {
         ("clinical:read", "app_pages/prescriptions.py", "Prescriptions", ":material/medication:",
          "Prescriptions with their approval status."),
     ],
-    "Laboratory": [
-        ("lab:read", "app_pages/lab_orders.py", "Lab orders", ":material/science:",
-         "Lab worklist: collect samples, enter results, approve reports."),
-        ("lab:read", "app_pages/lab_tests.py", "Lab catalogue", ":material/biotech:",
-         "Tests that can be ordered, with parameters, units and reference ranges."),
-    ],
     "Records": [
-        ("document:read", "app_pages/documents.py", "AI documents", ":material/document_scanner:",
-         "Upload clinical documents, review what the AI extracted, and approve them."),
+        ("document:read", "app_pages/documents.py", "Documents (OCR)", ":material/document_scanner:",
+         "Upload clinical documents, review what OCR read, and approve them."),
         ("fhir:read", "app_pages/fhir_records.py", "FHIR records", ":material/data_object:",
          "FHIR documents generated from approved records, with HL7 validation results."),
     ],
@@ -85,10 +79,8 @@ MENU = {
 HIDDEN = [
     ("patient:read", ui.PATIENT, "Patient"),
     ("clinical:read", ui.PATIENT_HISTORY, "Medical history"),
-    ("clinical:read", ui.ASSISTANT, "Patient assistant"),
     ("clinical:read", ui.CONSULTATION, "Consultation"),
     ("clinical:read", ui.PRESCRIPTION, "Prescription"),
-    ("lab:read", ui.LAB_ORDER, "Lab order"),
     ("document:read", ui.DOCUMENT, "Document review"),
     ("fhir:read", ui.FHIR_RECORD, "FHIR record"),
     ("network:manage", ui.NETWORK_HOSPITAL, "Hospital"),

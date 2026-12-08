@@ -23,12 +23,12 @@ First time on a new machine: `python -m venv .venv` and `.\.venv\Scripts\pip ins
 | `api.py` | Backend client (Bearer token per Streamlit session; back to sign-in when the session ends) |
 | `ui.py` | Shared helpers: formatting, status badges, patient search, reason dialog, messages |
 | `patient_form.py`, `staff_admin.py` | Forms shared by several pages |
-| `app_pages/` | One file per page. Detail pages open with `?id=` like React routes (`patient`, `consultation`, `prescription`, `lab_order`, `document`, `fhir_record`, `assistant`, `network_hospital`) |
+| `app_pages/` | One file per page. Detail pages open with `?id=` like React routes (`patient`, `consultation`, `prescription`, `document`, `fhir_record`, `network_hospital`) |
 
 ## Differences from the React app
 
 - A row is opened with an **Open …** selector under each table instead of clicking the row.
-- Diagnoses, medicines, lab parameters and AI-extracted fields are edited in editable tables.
+- Diagnoses, medicines, lab results and OCR-read fields are edited in editable tables.
 - Buttons whose backend endpoints do not exist are left out (React HIP: discover/link-init/link-confirm and the
   transaction log; FHIR "regenerate" uses the existing generate endpoint).
 - PDF documents render with `st.pdf` when the optional `streamlit[pdf]` extra is installed; otherwise they can be

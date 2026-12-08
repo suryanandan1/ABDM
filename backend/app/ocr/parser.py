@@ -1,4 +1,4 @@
-"""Rule-based extraction of clinical fields from OCR text (used when no AI model is configured).
+"""Rule-based extraction of clinical fields from OCR text.
 
 Works on the line/tab layout OCR.space engine 2 returns, and on the markdown (headings, | tables |, ✓ for ticked
 boxes) engine 3 returns: normalize() turns the latter into the former. Every value keeps the OCR line it came from as evidence, and a

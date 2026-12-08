@@ -10,38 +10,12 @@ from sqlalchemy.orm import Session
 from app import demo
 from app.config import settings
 from app.database import SessionLocal, engine
-from app.models import Doctor, Hospital, LabTest, Patient, Role, User
+from app.models import Doctor, Hospital, Patient, Role, User
 from app.security import ROLES, hash_password
 
 DEMO_PASSWORD = "Demo@1234"
 EXAMPLE_ADMIN_PASSWORD = "ChangeMe123"
 BASELINE_REVISION = "0001"
-
-DEMO_LAB_TESTS = [
-    {"code": "CBC", "name": "Complete Blood Count", "category": "Haematology", "sample_type": "Whole blood (EDTA)",
-     "parameters": [
-         {"code": "HB", "name": "Haemoglobin", "unit": "g/dL", "ref_low": 12, "ref_high": 17},
-         {"code": "WBC", "name": "Total leucocyte count", "unit": "10^3/uL", "ref_low": 4, "ref_high": 11},
-         {"code": "PLT", "name": "Platelet count", "unit": "10^3/uL", "ref_low": 150, "ref_high": 450},
-     ]},
-    {"code": "FBS", "name": "Fasting Blood Glucose", "category": "Biochemistry", "sample_type": "Plasma (fluoride)",
-     "parameters": [
-         {"code": "GLU", "name": "Glucose, fasting", "unit": "mg/dL", "ref_low": 70, "ref_high": 100},
-     ]},
-    {"code": "LIPID", "name": "Lipid Profile", "category": "Biochemistry", "sample_type": "Serum",
-     "parameters": [
-         {"code": "CHOL", "name": "Total cholesterol", "unit": "mg/dL", "ref_high": 200},
-         {"code": "TG", "name": "Triglycerides", "unit": "mg/dL", "ref_high": 150},
-         {"code": "HDL", "name": "HDL cholesterol", "unit": "mg/dL", "ref_low": 40},
-         {"code": "LDL", "name": "LDL cholesterol", "unit": "mg/dL", "ref_high": 100},
-     ]},
-    {"code": "URINE-RM", "name": "Urine Routine", "category": "Clinical pathology", "sample_type": "Urine",
-     "parameters": [
-         {"code": "PROT", "name": "Urine protein", "ref_text": "Negative"},
-         {"code": "SUGAR", "name": "Urine glucose", "ref_text": "Negative"},
-     ]},
-]
-
 
 def seed(db: Session, hospital_name: str, hospital_code: str, admin_username: str, admin_password: str) -> Hospital:
     for code, role in ROLES.items():
@@ -72,7 +46,7 @@ def seed_demo(db: Session, hospital: Hospital) -> None:
     roles = {r.code: r for r in db.scalars(select(Role))}
     staff = [("dr.mehta", "Dr. Anil Mehta", "doctor"), ("dr.rao", "Dr. Sunita Rao", "doctor"),
              ("reception", "Priya Sharma", "receptionist"),
-             ("labtech", "Rahul Verma", "lab_technician"), ("hims", "Kavita Iyer", "health_info_staff")]
+             ("hims", "Kavita Iyer", "health_info_staff")]
     for username, name, role in staff:
         if db.scalar(select(User).where(User.username == username)) is None:
             db.add(User(hospital_id=hospital.id, role_id=roles[role].id, username=username,
@@ -89,9 +63,6 @@ def seed_demo(db: Session, hospital: Hospital) -> None:
             Doctor(hospital_id=hospital.id, user_id=rao.id, full_name="Dr. Sunita Rao", registration_number="KMC-77310",
                    specialization="Paediatrics", qualification="MBBS, DCH", department="Paediatrics"),
         ])
-
-    if db.scalar(select(LabTest).where(LabTest.hospital_id == hospital.id)) is None:
-        db.add_all(LabTest(hospital_id=hospital.id, **test) for test in DEMO_LAB_TESTS)
 
     if db.scalar(select(Patient).where(Patient.hospital_id == hospital.id)) is None:
         reception = db.scalar(select(User).where(User.username == "reception"))
@@ -139,8 +110,6 @@ def seed_network(db: Session, primary: Hospital) -> None:
                 db.flush()
             if doctor and db.scalar(select(Doctor).where(Doctor.user_id == user.id)) is None:
                 db.add(Doctor(hospital_id=hospital.id, user_id=user.id, full_name=name, **doctor))
-        if db.scalar(select(LabTest).where(LabTest.hospital_id == hospital.id)) is None:
-            db.add_all(LabTest(hospital_id=hospital.id, **test) for test in DEMO_LAB_TESTS)
     db.flush()
 
     for person in demo.PEOPLE:
@@ -167,7 +136,7 @@ def seed_network(db: Session, primary: Hospital) -> None:
     db.commit()
     print("Demo network ready:")
     for code, hospital in hospitals.items():
-        logins = ("admin, dr.mehta, dr.rao, reception, labtech, hims" if code == demo.PRIMARY
+        logins = ("admin, dr.mehta, dr.rao, reception, hims" if code == demo.PRIMARY
                   else ", ".join(u for u, *_ in demo.STAFF[code]))
         print(f"  {hospital.name} ({hospital.code}) HIP {hospital.abdm_hip_id or '-'} / HIU {hospital.abdm_hiu_id or '-'}: {logins}")
     print("  Patients and their ABHA addresses: " + ", ".join(

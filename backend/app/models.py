@@ -1,5 +1,5 @@
 from datetime import date, datetime, timezone
-from sqlalchemy import JSON, Boolean, Date, DateTime, Float, ForeignKey, Index, Integer, String, Text, UniqueConstraint
+from sqlalchemy import JSON, Boolean, Date, DateTime, ForeignKey, Index, Integer, String, Text, UniqueConstraint
 from sqlalchemy.orm import Mapped, declared_attr, mapped_column, relationship
 from app.database import Base
 
@@ -276,84 +276,6 @@ class PrescriptionItem(Base):
     duration_days: Mapped[int] = mapped_column(Integer)
     quantity: Mapped[int | None] = mapped_column(Integer)
     instructions: Mapped[str | None] = mapped_column(String(300))
-
-
-class LabTest(Base):
-    __tablename__ = "lab_tests"
-    __table_args__ = (UniqueConstraint("hospital_id", "code"),)
-
-    id: Mapped[int] = mapped_column(primary_key=True)
-    hospital_id: Mapped[int] = mapped_column(ForeignKey("hospitals.id"), index=True)
-    code: Mapped[str] = mapped_column(String(30))
-    name: Mapped[str] = mapped_column(String(200))
-    category: Mapped[str | None] = mapped_column(String(100))
-    sample_type: Mapped[str] = mapped_column(String(50))
-    parameters: Mapped[list] = mapped_column(JSON)
-    is_active: Mapped[bool] = mapped_column(Boolean, default=True)
-    created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
-
-
-class LabOrder(Base):
-    __tablename__ = "lab_orders"
-
-    id: Mapped[int] = mapped_column(primary_key=True)
-    hospital_id: Mapped[int] = mapped_column(ForeignKey("hospitals.id"), index=True)
-    patient_id: Mapped[int] = mapped_column(ForeignKey("patients.id"), index=True)
-    encounter_id: Mapped[int] = mapped_column(ForeignKey("encounters.id"), index=True)
-    doctor_id: Mapped[int] = mapped_column(ForeignKey("doctors.id"))
-    test_id: Mapped[int] = mapped_column(ForeignKey("lab_tests.id"))
-    priority: Mapped[str] = mapped_column(String(10), default="routine")
-    clinical_notes: Mapped[str | None] = mapped_column(String(500))
-    status: Mapped[str] = mapped_column(String(20), default="ordered", index=True)
-    status_reason: Mapped[str | None] = mapped_column(String(300))
-    sample_status: Mapped[str] = mapped_column(String(20), default="pending")
-    sample_barcode: Mapped[str | None] = mapped_column(String(50))
-    sample_collected_at: Mapped[datetime | None] = mapped_column(DateTime)
-    sample_collected_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"))
-    sample_notes: Mapped[str | None] = mapped_column(String(300))
-    created_by_id: Mapped[int] = mapped_column(ForeignKey("users.id"))
-    created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow, index=True)
-    updated_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow, onupdate=utcnow)
-
-    patient: Mapped[Patient] = relationship()
-    doctor: Mapped[Doctor] = relationship()
-    test: Mapped[LabTest] = relationship()
-    sample_collected_by: Mapped[User | None] = relationship(foreign_keys=[sample_collected_by_id])
-    report: Mapped["LabReport | None"] = relationship(back_populates="order")
-
-    @property
-    def sample_collected_by_name(self) -> str | None:
-        return self.sample_collected_by.full_name if self.sample_collected_by else None
-
-
-class LabReport(ClinicalRecord, Base):
-    __tablename__ = "lab_reports"
-
-    id: Mapped[int] = mapped_column(primary_key=True)
-    hospital_id: Mapped[int] = mapped_column(ForeignKey("hospitals.id"), index=True)
-    order_id: Mapped[int] = mapped_column(ForeignKey("lab_orders.id"), unique=True)
-    approved_by_doctor_id: Mapped[int | None] = mapped_column(ForeignKey("doctors.id"))
-    conclusion: Mapped[str | None] = mapped_column(Text)
-
-    order: Mapped[LabOrder] = relationship(back_populates="report")
-    approved_by_doctor: Mapped[Doctor | None] = relationship()
-    results: Mapped[list["LabResult"]] = relationship(cascade="all, delete-orphan", order_by="LabResult.id")
-
-
-class LabResult(Base):
-    __tablename__ = "lab_results"
-
-    id: Mapped[int] = mapped_column(primary_key=True)
-    report_id: Mapped[int] = mapped_column(ForeignKey("lab_reports.id"), index=True)
-    code: Mapped[str] = mapped_column(String(30))
-    name: Mapped[str] = mapped_column(String(200))
-    value: Mapped[str] = mapped_column(String(200))
-    value_numeric: Mapped[float | None] = mapped_column(Float)
-    unit: Mapped[str | None] = mapped_column(String(30))
-    ref_low: Mapped[float | None] = mapped_column(Float)
-    ref_high: Mapped[float | None] = mapped_column(Float)
-    ref_text: Mapped[str | None] = mapped_column(String(100))
-    interpretation: Mapped[str | None] = mapped_column(String(2))
 
 
 class ClinicalDocument(ClinicalRecord, Base):

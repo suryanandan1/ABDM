@@ -5,7 +5,6 @@ from typing import Generic, Iterator, Literal, TypeVar
 
 from pydantic import BaseModel, Field
 
-from app import ai
 from app.ocr import engine
 
 DocumentType = Literal["prescription", "lab_report", "opd_consultation", "discharge_summary",
@@ -196,41 +195,15 @@ def document_text(data: bytes, content_type: str) -> str | None:
     return None
 
 
-SYSTEM_PROMPT = """You extract structured data from one clinical document for a hospital records system.
-Staff will review everything you return, so accuracy and honesty matter more than completeness.
-
-Rules:
-- Record only information explicitly present in the document. Never infer, complete, guess or convert values into codes.
-  When the document does not state something, set value to null, confidence to 0 and evidence to null.
-- Copy values as written, keeping units, strengths and abbreviations (e.g. "500 mg", "1-0-1", "BD", "after food").
-- Write a date as YYYY-MM-DD only when day, month and year are all unambiguous; otherwise copy it as written.
-- confidence is your probability that the value is read and assigned correctly; lower it for handwriting, blur,
-  cut-off text or ambiguous layout.
-- evidence is a short verbatim quote (at most about 20 words) showing where the value appears.
-- Use one list item per diagnosis, allergy, vital sign, medicine, laboratory parameter and vaccine.
-- Fill icd10_code only when an ICD-10 code is printed in the document.
-- Choose document_type from the allowed values; use "other" when none fits."""
-
-
 def read_text(data: bytes, content_type: str) -> str:
     """Plain text of the document: OCR for PDFs and images, direct reading for DOCX and TXT."""
     if content_type == "application/pdf" or content_type in IMAGE_TYPES:
         try:
             text = engine.ocr(data, content_type)
-        except ai.AIError as exc:
+        except engine.OCRError as exc:
             raise ExtractionError(str(exc)) from exc
     else:
         text = document_text(data, content_type)
     if not text:
         raise ExtractionError("The document contains no readable text")
     return text
-
-
-def extract(data: bytes, content_type: str, filename: str) -> ReviewedRecord:
-    blocks = [{"type": "text", "text": f"<document>\n{read_text(data, content_type)}\n</document>"},
-              {"type": "text", "text": f"Extract the clinical information from this document (file name: {filename})."}]
-    try:
-        result = ai.structured(SYSTEM_PROMPT, blocks, Extraction[AIField])
-    except ai.AIError as exc:
-        raise ExtractionError(str(exc)) from exc
-    return to_reviewed(result)

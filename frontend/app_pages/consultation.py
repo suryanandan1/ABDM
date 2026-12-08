@@ -2,8 +2,8 @@ import pandas as pd
 import streamlit as st
 
 import api
-from ui import (LAB_ORDER, PRESCRIPTION, can, fhir_button, fmt_date, fmt_datetime, load, patient_banner, query_id,
-                reason_dialog, run, show_flash_inline, status_badge, status_label, terminology, to_date, unit_label, user)
+from ui import (PRESCRIPTION, can, fhir_button, fmt_date, fmt_datetime, load, patient_banner, query_id,
+                reason_dialog, run, status_badge, status_label, terminology, to_date, unit_label, user)
 
 TEXT_TOP = [("chief_complaint", "Chief complaint"), ("history_present_illness", "History of present illness"),
             ("clinical_findings", "Clinical findings / examination")]
@@ -18,24 +18,6 @@ terms = terminology()
 own = user().get("doctor_id") == e["doctor"]["id"]
 editable = own and e["status"] == "draft"
 active = e["status"] != "cancelled"
-
-
-@st.dialog("Order laboratory tests")
-def order_tests() -> None:
-    tests = load(lambda: api.get("/lab/tests", active_only=True))
-    if not tests:
-        st.caption("The lab catalogue is empty.")
-        return
-    chosen = st.multiselect("Tests", [t["id"] for t in tests],
-                            format_func=lambda i: next(f"{t['name']} ({t['sample_type']})" for t in tests if t["id"] == i))
-    priority = st.segmented_control("Priority", ["routine", "urgent", "stat"], default="routine",
-                                    format_func=lambda p: p.upper() if p == "stat" else p.capitalize())
-    notes = st.text_input("Clinical notes for the lab")
-    if st.button(f"Order {len(chosen) or ''} test{'s' if len(chosen) != 1 else ''}", type="primary", disabled=not chosen):
-        if run(lambda: api.post("/lab/orders", {"encounter_id": encounter_id, "test_ids": chosen, "priority": priority or "routine",
-                                                "clinical_notes": notes or None}), "Tests ordered."):
-            st.rerun()
-        show_flash_inline()
 
 
 with st.container(horizontal=True, vertical_alignment="center"):
@@ -137,15 +119,3 @@ with right:
             st.page_link(PRESCRIPTION, query_params={"id": str(p["id"])}, icon=":material/medication:",
                          label=f"{', '.join(i['medicine_name'] for i in p['items'])} · {fmt_date(p['prescription_date'])} · "
                                f"{status_label(p['status'])}")
-    if can("lab:read"):
-        orders = load(lambda: api.get("/lab/orders", encounter_id=encounter_id, page_size=50))["items"]
-        with st.container(border=True):
-            with st.container(horizontal=True, vertical_alignment="center"):
-                st.markdown("**Lab orders**")
-                if active and can("lab:order") and user().get("doctor_id") and st.button("Order tests", icon=":material/add:"):
-                    order_tests()
-            if not orders:
-                st.caption("None yet.")
-            for o in orders:
-                st.page_link(LAB_ORDER, query_params={"id": str(o["id"])}, icon=":material/science:",
-                             label=f"{o['test']['name']} · {o['priority']} · {fmt_date(o['created_at'])} · {status_label(o['status'])}")

@@ -4,10 +4,10 @@ import re
 import streamlit as st
 
 import api
-from ui import (CONSULTATION, DOCUMENT, FHIR_RECORD, LAB_ORDER, PRESCRIPTION, can, fmt_datetime, go, load, patient_banner,
+from ui import (CONSULTATION, DOCUMENT, FHIR_RECORD, PRESCRIPTION, can, fmt_datetime, go, load, patient_banner,
                 query_id, run, status_badge)
 
-SOURCE_PAGE = {"consultation": CONSULTATION, "prescription": PRESCRIPTION, "lab_order": LAB_ORDER, "document": DOCUMENT}
+SOURCE_PAGE = {"consultation": CONSULTATION, "prescription": PRESCRIPTION, "document": DOCUMENT}
 CATEGORY = {"required": "Missing required data", "terminology": "Terminology", "reference": "Resource reference",
             "profile": "Profile rule", "structure": "Bundle structure", "data": "Source data", "validator": "Validator",
             "other": "Other"}
@@ -32,9 +32,10 @@ with st.container(horizontal=True, vertical_alignment="center"):
     if r["hip_eligible"]:
         st.badge("Eligible for HIP sharing", color="green")
 with st.container(horizontal=True):
-    st.page_link(SOURCE_PAGE[r["source_type"]], label="Open source record", query_params={"id": str(r["source_id"])},
-                 icon=":material/open_in_new:")
-    if can("fhir:generate") and st.button("Regenerate from source", icon=":material/refresh:"):
+    if r["source_type"] in SOURCE_PAGE:
+        st.page_link(SOURCE_PAGE[r["source_type"]], label="Open source record", query_params={"id": str(r["source_id"])},
+                     icon=":material/open_in_new:")
+    if can("fhir:generate") and r["source_type"] in SOURCE_PAGE and st.button("Regenerate from source", icon=":material/refresh:"):
         new = run(lambda: api.post("/fhir/records", {"source_type": r["source_type"], "source_id": r["source_id"]}),
                   "Regenerated from the source record.")
         if isinstance(new, dict) and new["id"] != record_id:
