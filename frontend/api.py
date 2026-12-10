@@ -54,8 +54,8 @@ def _send(method: str, path: str, **kwargs) -> requests.Response:
     return resp
 
 
-def login(username: str, password: str, otp: str | None = None) -> dict:
-    resp = _request("POST", "/auth/login", json={"username": username, "password": password, "otp": otp or None}, timeout=60)
+def login(username: str, password: str) -> dict:
+    resp = _request("POST", "/auth/login", json={"username": username, "password": password}, timeout=60)
     if resp.status_code != 200:
         raise _error(resp)
     return resp.json()
@@ -97,7 +97,7 @@ def upload(path: str, file_name: str, data: bytes, content_type: str, fields: di
 
 
 def refresh_user() -> None:
-    """Reload the signed-in user (permissions, two-step status) after account changes."""
+    """Reload the signed-in user (permissions, profile) after account changes."""
     st.session_state.auth["user"] = get("/auth/me")
 
 

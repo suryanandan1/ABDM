@@ -26,9 +26,6 @@ def staff_section(list_url: str, create_url: str, item_url: str, roles: list[dic
                                      help="At least 8 characters with letters and digits")
             active = st.toggle("Active", (staff or {}).get("is_active", True), disabled=is_self) if staff else True
             saved = st.form_submit_button("Save", type="primary")
-        if staff and staff.get("mfa_enabled") and not is_self and st.button("Reset two-step sign-in", icon=":material/lock_reset:"):
-            if run(lambda: api.delete(f"{item_url}/{staff['id']}/mfa"), "Two-step sign-in reset."):
-                st.rerun()
         if saved:
             body = {"full_name": full_name.strip(), "email": email.strip() or None, "phone": phone.strip() or None}
             if not is_self:
@@ -55,7 +52,7 @@ def staff_section(list_url: str, create_url: str, item_url: str, roles: list[dic
         list_url, f"{key}_page", alt="Staff accounts", page_size=50, q=q.strip(), role=role_filter,
         row=lambda u: {"Name": u["full_name"], "Username": u["username"], "Role": u["role_name"],
                        "Email": u.get("email") or "", "Phone": u.get("phone") or "", "Active": u["is_active"],
-                       "2-step": u.get("mfa_enabled", False), "Last sign-in": fmt_datetime(u.get("last_login_at"))})
+                       "Last sign-in": fmt_datetime(u.get("last_login_at"))})
     if can_manage and (chosen := open_selector("Edit account", items, f"{key}_edit",
                                                lambda u: f"{u['full_name']} ({u['username']})", "Edit", ":material/edit:")):
         staff_dialog(chosen)

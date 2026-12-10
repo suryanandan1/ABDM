@@ -4,7 +4,6 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from sqlalchemy import or_, select
 from sqlalchemy.orm import Session
 
-from app import mfa
 from app.database import get_db
 from app.models import Role, User
 from app.schemas import Page, RoleOut, RoleCode, StaffCreate, StaffUpdate, UserOut
@@ -82,16 +81,6 @@ def update_staff_account(db: Session, staff: User, body: StaffUpdate, actor: Use
     return staff
 
 
-def reset_staff_two_step(db: Session, staff: User, actor: User, request: Request) -> User:
-    if not staff.mfa_enabled and not staff.mfa_secret:
-        raise HTTPException(400, "Two-step sign-in is not set up for this account")
-    mfa.clear(staff)
-    revoke_tokens(staff)
-    audit(db, actor, "staff.mfa_reset", "user", staff.id, request=request, hospital_id=staff.hospital_id)
-    db.commit()
-    return staff
-
-
 @router.get("/roles", response_model=list[RoleOut])
 def list_roles(_: User = Depends(require("staff:read")), db: Session = Depends(get_db)):
     return hospital_roles(db)
@@ -119,9 +108,3 @@ def create_staff(body: StaffCreate, request: Request,
 def update_staff(user_id: int, body: StaffUpdate, request: Request,
                  user: User = Depends(require("staff:manage")), db: Session = Depends(get_db)):
     return update_staff_account(db, staff_member_or_404(db, user_id, user.hospital_id), body, user, request)
-
-
-@router.delete("/staff/{user_id}/mfa", response_model=UserOut)
-def reset_staff_mfa(user_id: int, request: Request,
-                    user: User = Depends(require("staff:manage")), db: Session = Depends(get_db)):
-    return reset_staff_two_step(db, staff_member_or_404(db, user_id, user.hospital_id), user, request)

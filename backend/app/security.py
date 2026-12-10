@@ -180,10 +180,6 @@ def end_session(db: Session, session_id: str | None) -> None:
 bearer_scheme = HTTPBearer(auto_error=False)
 
 
-def mfa_setup_required(user: User) -> bool:
-    return user.role.code in settings.mfa_required_role_list and not user.mfa_enabled
-
-
 def get_session_user(
     request: Request,
     credentials: HTTPAuthorizationCredentials | None = Depends(bearer_scheme),
@@ -221,16 +217,10 @@ def get_session_user(
     return user
 
 
-def get_current_user(user: User = Depends(get_session_user)) -> User:
-    if mfa_setup_required(user):
-        raise HTTPException(status.HTTP_403_FORBIDDEN, "Set up two-step sign-in before using the system")
-    return user
-
-
 def require(permission: str):
     assert permission in ALL_PERMISSIONS, permission
 
-    def checker(user: User = Depends(get_current_user)) -> User:
+    def checker(user: User = Depends(get_session_user)) -> User:
         if permission not in permissions_for(user):
             raise HTTPException(status.HTTP_403_FORBIDDEN, "You do not have permission to perform this action")
         return user

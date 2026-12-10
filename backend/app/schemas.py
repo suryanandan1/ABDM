@@ -72,7 +72,6 @@ class Page(BaseModel, Generic[T]):
 class LoginRequest(BaseModel):
     username: str
     password: str
-    otp: str | None = None
 
 class ChangePasswordRequest(BaseModel):
     current_password: str
@@ -90,7 +89,6 @@ class UserOut(StaffBrief):
     role_code: str
     role_name: str
     hospital_id: int | None
-    mfa_enabled: bool = False
     last_login_at: UTCDateTime | None
     created_at: UTCDateTime
 
@@ -98,23 +96,12 @@ class CurrentUser(UserOut):
     hospital_name: str | None
     permissions: list[str]
     doctor_id: int | None = None
-    mfa_setup_required: bool = False
     session_idle_minutes: int
 
 class TokenResponse(BaseModel):
     access_token: str
     token_type: str = "bearer"
     user: CurrentUser
-
-class MfaSetupOut(BaseModel):
-    secret: str
-    otpauth_uri: str
-
-class MfaCodeRequest(BaseModel):
-    code: str
-
-class MfaDisableRequest(MfaCodeRequest):
-    password: str
 
 class StaffCreate(BaseModel):
     username: Username

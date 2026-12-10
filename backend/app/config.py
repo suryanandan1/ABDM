@@ -14,8 +14,6 @@ class Settings(BaseSettings):
     session_idle_minutes: int = 30
     cookie_secure: bool = True
     password_scrypt_n: int = 2**15
-    mfa_required_roles: str = ""
-    mfa_issuer: str = "ABDM Hospital"
     cors_origins: str = "http://localhost:5173,http://127.0.0.1:5173"
 
     hospital_name: str = "City General Hospital"
@@ -69,10 +67,6 @@ class Settings(BaseSettings):
         if value < 2**14 or value & (value - 1):
             raise ValueError("PASSWORD_SCRYPT_N must be a power of two, at least 16384")
         return value
-
-    @property
-    def mfa_required_role_list(self) -> set[str]:
-        return {r.strip() for r in self.mfa_required_roles.split(",") if r.strip()}
 
     @property
     def record_sealing_old_key_list(self) -> list[str]:

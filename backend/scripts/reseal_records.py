@@ -8,10 +8,9 @@ from sqlalchemy import select
 from app import hiu
 from app.config import settings
 from app.database import SessionLocal
-from app.models import HiuDataRequest, RetrievedRecord, User
+from app.models import HiuDataRequest, RetrievedRecord
 
-SEALED_COLUMNS = [(RetrievedRecord, "content"), (HiuDataRequest, "key_material"),
-                  (User, "mfa_secret")]
+SEALED_COLUMNS = [(RetrievedRecord, "content"), (HiuDataRequest, "key_material")]
 
 
 def reseal(db, dry_run: bool = False) -> dict[str, int]:

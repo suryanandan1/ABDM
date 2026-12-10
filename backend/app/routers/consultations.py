@@ -6,7 +6,7 @@ from app.database import get_db
 from app.models import Condition, Encounter, Patient, Prescription, User, utcnow
 from app.schemas import (FREQUENCIES, ROUTES, VITAL_SIGNS, ConditionOut, ConditionStatusUpdate, EncounterCreate, EncounterOut,
                          EncounterUpdate, Page, PatientHistory, ReasonRequest)
-from app.security import get_current_user, require
+from app.security import get_session_user, require
 from app.services import Paging, audit, commit, current_doctor, get_or_404, mark_approved, paginate, require_status
 
 router = APIRouter(tags=["consultations"])
@@ -21,7 +21,7 @@ def own_draft(db: Session, user: User, encounter_id: int, action: str) -> Encoun
 
 
 @router.get("/terminology")
-def terminology(_: User = Depends(get_current_user)):
+def terminology(_: User = Depends(get_session_user)):
     return {
         "vitals": [{"key": k, "label": label, "unit": unit, "min": low, "max": high}
                    for k, (label, _loinc, unit, low, high) in VITAL_SIGNS.items()],

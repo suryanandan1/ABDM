@@ -5,8 +5,7 @@ from sqlalchemy.orm import Session
 from app.database import get_db
 from app.models import CareContext, Doctor, Hospital, Patient, Role, User
 from app.routers.hospital import check_unique_ids, update_hospital_profile
-from app.routers.staff import (create_staff_account, hospital_roles, reset_staff_two_step, staff_query,
-                               update_staff_account)
+from app.routers.staff import create_staff_account, hospital_roles, staff_query, update_staff_account
 from app.schemas import (NetworkHospitalCreate, NetworkHospitalOut, NetworkHospitalUpdate, Page, RoleCode, RoleOut,
                          StaffCreate, StaffUpdate, UserOut)
 from app.security import PATIENT, require, revoke_tokens
@@ -127,9 +126,3 @@ def create_staff(hospital_id: int, body: StaffCreate, request: Request,
 def update_staff(user_id: int, body: StaffUpdate, request: Request,
                  user: User = Depends(network_admin), db: Session = Depends(get_db)):
     return update_staff_account(db, staff_or_404(db, user_id), body, user, request)
-
-
-@router.delete("/staff/{user_id}/mfa", response_model=UserOut)
-def reset_staff_mfa(user_id: int, request: Request, user: User = Depends(network_admin),
-                    db: Session = Depends(get_db)):
-    return reset_staff_two_step(db, staff_or_404(db, user_id), user, request)

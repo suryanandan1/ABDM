@@ -75,7 +75,7 @@ class Api:
     def headers(self, username: str) -> dict:
         if not self.can_sign_in(username):
             sys.exit(f"Cannot sign in as {username} with the demo password: run python init_db.py --demo first "
-                     "(an account whose password was changed or that uses two-step sign-in cannot be used)")
+                     "(an account whose password was changed cannot be used)")
         return self.tokens[username]
 
     def __call__(self, method: str, path: str, username: str, body: dict | None = None, ok=(200, 201)):
@@ -167,7 +167,7 @@ def main() -> None:
                 continue
             if doctor not in usable:
                 print(f"  {hospital.code}: cannot sign in as {doctor} with the demo password "
-                      f"(password changed or two-step sign-in); {usable[0]} sees the patient instead")
+                      f"(password changed); {usable[0]} sees the patient instead")
             doctor, approver = usable[0], usable[-1]
             sources = record_visit(api, patient, doctor, consultation, medicines)
             for source_type, source_id in sources:

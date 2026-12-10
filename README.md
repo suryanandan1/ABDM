@@ -6,7 +6,7 @@ Digital Mission (ABDM) under patient consent, both as a **Health Information Pro
 
 | Area | What it does |
 |---|---|
-| Hospital | Hospital profile, staff, doctors, role-based access, audit log; cookie sessions with idle sign-out and optional two-step sign-in (authenticator app) |
+| Hospital | Hospital profile, staff, doctors, role-based access, audit log; cookie sessions with idle sign-out |
 | Patients | Registration with duplicate checks, search, ABHA identifiers (never trusted until verified) |
 | Clinical | Consultations (vitals, diagnoses), prescriptions with doctor approval, medical history |
 | Document OCR | Upload a PDF, scan, phone photo, DOCX or TXT (old papers too) → OCR.space reads it → rules split the text into separate fields (patient, doctor, medicines, diagnoses, vitals, lab results) → staff check the flagged fields → a doctor approves. |
@@ -63,7 +63,7 @@ No real patients appear anywhere. Click an image to see it full size.
 | Sign-in | Dashboard (doctor) |
 |---|---|
 | ![Sign-in page](docs/screenshots/01-login.png) | ![Dashboard](docs/screenshots/02-dashboard.png) |
-| Staff sign in with their username, patients with their ABHA address. A 6-digit authenticator code is asked next when two-step sign-in is on. | Today's counts for this hospital, recent patients and recent activity. The sidebar shows only what the signed-in role may use. |
+| Staff sign in with their username, patients with their ABHA address. | Today's counts for this hospital, recent patients and recent activity. The sidebar shows only what the signed-in role may use. |
 
 ### Patients
 
@@ -113,7 +113,7 @@ No real patients appear anywhere. Click an image to see it full size.
 | Staff | Audit log |
 |---|---|
 | ![Staff](docs/screenshots/18-staff.png) | ![Audit log](docs/screenshots/19-audit-logs.png) |
-| Accounts, roles, active state, password and two-step sign-in resets. | Who did what and when, without patient details. |
+| Accounts, roles, active state and password resets. | Who did what and when, without patient details. |
 
 ## Flow diagrams
 
@@ -163,7 +163,7 @@ flowchart LR
 Permissions live in `backend/app/security.py` (`ROLES`); every endpoint checks one and every lookup is limited to
 the user's hospital. Finalizing or approving clinical records also needs a linked, active doctor profile.
 
-### 3. Sign-in, sessions and two-step sign-in
+### 3. Sign-in and sessions
 
 ```mermaid
 sequenceDiagram
@@ -183,11 +183,6 @@ sequenceDiagram
         alt wrong password
             A->>DB: record failure + audit auth.login_failed
             A-->>B: 401 Invalid username or password
-        else two-step sign-in on, no code yet
-            A-->>B: 401 mfa_required
-            U->>B: 6-digit code from authenticator app
-            B->>A: POST /auth/login (with otp)
-            A->>A: TOTP check, code not used before
         end
         A->>DB: clear failures, upgrade old hash, create user_sessions row
         A-->>B: Set-Cookie abdm_session (HttpOnly, Secure, SameSite=Strict)<br/>+ abdm_csrf (readable by the app)
@@ -201,8 +196,7 @@ sequenceDiagram
     B->>A: POST /auth/logout (this session) or /auth/logout-all (all sessions)
 ```
 
-A password change or reset, a role change, deactivation and turning on two-step sign-in all end the user's other
-sessions. Roles listed in `MFA_REQUIRED_ROLES` see only the two-step setup screen until it is done.
+A password change or reset, a role change and deactivation all end the user's other sessions.
 
 ### 4. Patient journey (clinical workflow)
 
@@ -467,8 +461,7 @@ Demo logins (password `Demo@1234`), one set per hospital (see [Several hospitals
 | Green Valley Multispeciality Hospital (GVH, Bengaluru) | `gvh.admin` | `gvh.shetty`, `gvh.kulkarni` | `gvh.reception` | `gvh.hims` |
 | Riverside Medical Centre (RMC, New Delhi) | `rmc.admin` | `rmc.malhotra`, `rmc.sheikh` | `rmc.reception` | `rmc.hims` |
 
-Each user sees only their own hospital's data. Two-step sign-in is off for the demo users unless
-`MFA_REQUIRED_ROLES` names their role; the app signs out after `SESSION_IDLE_MINUTES` (30) without activity.
+Each user sees only their own hospital's data. The app signs out after `SESSION_IDLE_MINUTES` (30) without activity.
 
 ### Network administrator and hospital administrators
 
@@ -478,7 +471,7 @@ There are two levels of administrator:
 |---|---|---|
 | Scope | One hospital | Every hospital |
 | Hospital profile, ABDM HIP/HIU IDs | Their own | Any hospital |
-| Staff accounts (add, role, password reset, deactivate, reset two-step sign-in) | Their own hospital's | Any hospital's |
+| Staff accounts (add, role, password reset, deactivate) | Their own hospital's | Any hospital's |
 | Add a hospital (with its administrator), deactivate / activate a hospital | – | Yes |
 | Patients, clinical records, ABDM HIP/HIU work, audit log | Their own hospital's | **No** |
 
@@ -490,8 +483,7 @@ Create the account with `python scripts\create_network_admin.py` (default userna
 name and password, which are never stored in `.env`). Signing in with it opens **Hospitals**: every hospital with
 its status, ABDM IDs, administrators and counts, **Add hospital**, and per hospital its staff accounts, profile and
 ABDM identity and *Deactivate hospital*. Deactivating signs all its staff out, blocks their sign-in and stops ABDM
-routing consent and record requests to it; its data is kept. To require two-step sign-in for it, add `network_admin`
-to `MFA_REQUIRED_ROLES`. A forgotten password: `python scripts\reset_password.py <username>` (works for any account).
+routing consent and record requests to it; its data is kept. A forgotten password: `python scripts\reset_password.py <username>` (works for any account).
 
 ## Configuration (`backend/.env`)
 
@@ -502,7 +494,6 @@ to `MFA_REQUIRED_ROLES`. A forgotten password: `python scripts\reset_password.py
 | `JWT_EXPIRE_MINUTES`, `SESSION_IDLE_MINUTES` | Longest a sign-in lasts (480) and how long an unused session survives (30); the browser also signs out after that long without activity |
 | `COOKIE_SECURE` | Session cookie only over https (default `true`; browsers accept it on `http://localhost` too) |
 | `PASSWORD_SCRYPT_N` | scrypt cost for password hashes (default 32768); older hashes are upgraded at the next sign-in |
-| `MFA_REQUIRED_ROLES`, `MFA_ISSUER` | Roles that must use two-step sign-in, e.g. `hospital_admin,doctor` (anyone can opt in); the name shown in authenticator apps |
 | `CORS_ORIGINS` | Frontend origins |
 | `OCR_SPACE_API_KEY`, `OCR_SPACE_ENGINE`, `OCR_SPACE_URL` | OCR.space reads PDFs and images (engine `3` by default — best for handwriting and ticked checkboxes — with automatic retry on engine `2`; `https://api.ocr.space/parse/image`). Free plan: files up to 1 MB, PDFs up to 3 pages; larger photos are compressed automatically (`OCR_SPACE_MAX_KB`). Without a key, scans and photos cannot be read (DOCX and TXT still work) |
 | `UPLOAD_DIR`, `MAX_UPLOAD_MB` | Uploaded documents |
@@ -567,12 +558,9 @@ answers HIU requests. In sandbox mode, give each hospital the HIP and HIU IDs NH
 
 ## Workflows
 
-**Sign-in and accounts** – Sign in with username and password (plus a 6-digit code once two-step sign-in is on).
-The account menu (top right) has *Change password*, *Two-step sign-in* (set up: add the shown key or link to an
-authenticator app such as Google/Microsoft Authenticator or FreeOTP, confirm a code; turn off: password + code),
-*Sign out* (this computer) and *Sign out everywhere* (all sessions). Users whose role is in `MFA_REQUIRED_ROLES` see
-only the setup screen until it is done. Lost phone: an administrator opens the user on *Staff* → *Reset two-step
-sign-in*; the user sets it up again at the next sign-in. Five wrong attempts from one computer block that username
+**Sign-in and accounts** – Sign in with username and password.
+The account menu (top right) has *Change password*, *Sign out* (this computer) and *Sign out everywhere*
+(all sessions). Five wrong attempts from one computer block that username
 there for 15 minutes.
 
 **Clinical** – Patient → Start consultation → vitals, diagnoses (ICD-10 optional), plan → Finalize. Prescriptions:
@@ -608,7 +596,7 @@ view audited; timeline and lab trends.
 cd E:\project\abdm-main\backend; .\.venv\Scripts\Activate.ps1
 pytest                              # everything (about 7–8 minutes; HL7 tests need backend\tools)
 pytest -k "not hl7 and not e2e"     # quick run (about 2–3 minutes)
-pytest tests\test_auth_security.py  # sessions, CSRF, idle timeout, throttling, password hashes, two-step sign-in
+pytest tests\test_auth_security.py  # sessions, CSRF, idle timeout, throttling, password hashes
 pytest tests\test_e2e.py            # scenarios A–D end to end with the HL7 validator
 python scripts\fhir_conformance.py  # validate one bundle per ABDM record profile
 $env:ABDM_LIVE_CLIENT_ID="SBX_..."; $env:ABDM_LIVE_CLIENT_SECRET="..."; pytest tests\test_hip.py -k live
@@ -628,7 +616,7 @@ real workflows (scenarios A, B, D, retrieved records) are validated in the tests
 
 | Area | State |
 |---|---|
-| Authentication | Sessions (JWT HS256 naming a server-side session) in an `HttpOnly`, `Secure`, `SameSite=Strict` cookie with a double-submit CSRF token; Bearer tokens for API clients. *Sign out* ends that session, *Sign out everywhere* all of them; changing or resetting a password, a role change or deactivation end every session. Sessions end after `SESSION_IDLE_MINUTES` unused, and the browser signs out after the same time without activity. scrypt password hashes (n=32768, upgraded at sign-in), password policy, equal-cost failures for unknown users. Optional TOTP two-step sign-in (authenticator app; can be required per role, admins can reset it, codes work once, secrets sealed at rest). Throttling stored in the database: 5 failures per username and address, 20 per address, 50 per username in 15 min → 429, so guesses from one computer do not lock the user out elsewhere |
+| Authentication | Sessions (JWT HS256 naming a server-side session) in an `HttpOnly`, `Secure`, `SameSite=Strict` cookie with a double-submit CSRF token; Bearer tokens for API clients. *Sign out* ends that session, *Sign out everywhere* all of them; changing or resetting a password, a role change or deactivation end every session. Sessions end after `SESSION_IDLE_MINUTES` unused, and the browser signs out after the same time without activity. scrypt password hashes (n=32768, upgraded at sign-in), password policy, equal-cost failures for unknown users. Throttling stored in the database: 5 failures per username and address, 20 per address, 50 per username in 15 min → 429, so guesses from one computer do not lock the user out elsewhere |
 | Authorization | Permission checks on every endpoint, hospital scoping on every record lookup, separate permission for viewing external records |
 | Secrets | `.env` only (gitignored); example JWT secret refused; ABDM secret, link tokens, keys and OTPs never returned or logged |
 | Logs | Audit log stores ids, field names and counts, not patient details; ABDM transaction log redacted; access logs drop query strings and push tokens |
@@ -672,5 +660,4 @@ HIU: `hiu_consent_requests, hiu_consent_artefacts, hiu_data_requests, retrieved_
   PDFs up to 3 pages, and does not accept WEBP. The rules work best on printed or clearly written documents; messy
   handwriting needs more correction during review. Confidence values from the rules are fixed levels (sure / likely /
   guess).
-- Two-step sign-in shows the setup key and an `otpauth://` link, not a QR code; there are no recovery codes (an administrator resets it).
 - The frontend has no automated UI tests.

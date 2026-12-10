@@ -68,7 +68,7 @@ MENU = {
         ("doctor:read", "app_pages/doctors.py", "Doctors", ":material/medical_services:",
          "Doctors of this hospital and their login accounts."),
         ("staff:read", "app_pages/staff.py", "Staff", ":material/badge:",
-         "Staff accounts: roles, active state, password and two-step sign-in resets."),
+         "Staff accounts: roles, active state and password resets."),
         ("hospital:read", "app_pages/hospital_profile.py", "Hospital profile", ":material/local_hospital:",
          "This hospital's details and ABDM identifiers."),
         ("audit:read", "app_pages/audit_logs.py", "Audit logs", ":material/history:",
@@ -86,21 +86,17 @@ HIDDEN = [
     ("network:manage", ui.NETWORK_HOSPITAL, "Hospital"),
 ]
 ACCOUNT = st.Page("app_pages/account.py", title="My account", icon=":material/manage_accounts:",
-                  help="Change your password, set up two-step sign-in, or sign out of every device.")
+                  help="Change your password or sign out of every device.")
 
-if user.get("mfa_setup_required"):
-    # Same as the React app: until two-step sign-in is set up, only the account page is available.
-    sections = {"": [ACCOUNT]}
-else:
-    sections = {}
-    for section, entries in MENU.items():
-        pages = [st.Page(path, title=title, icon=icon, help=help_text)
-                 for permission, path, title, icon, help_text in entries if can(permission)]
-        if pages:
-            sections[section] = pages
-    sections.setdefault("Account", []).append(ACCOUNT)
-    hidden = [st.Page(path, title=title, visibility="hidden") for permission, path, title in HIDDEN if can(permission)]
-    sections["Account"].extend(hidden)
+sections = {}
+for section, entries in MENU.items():
+    pages = [st.Page(path, title=title, icon=icon, help=help_text)
+             for permission, path, title, icon, help_text in entries if can(permission)]
+    if pages:
+        sections[section] = pages
+sections.setdefault("Account", []).append(ACCOUNT)
+hidden = [st.Page(path, title=title, visibility="hidden") for permission, path, title in HIDDEN if can(permission)]
+sections["Account"].extend(hidden)
 
 with st.sidebar:
     with st.container(border=True, gap="small"):
@@ -115,7 +111,5 @@ with st.sidebar:
 
 page = st.navigation(sections, position="sidebar")
 st.title(page.title, anchor=False, icon=page.icon or None)
-if user.get("mfa_setup_required"):
-    st.warning("Your role must use two-step sign-in. Set it up below to continue.", icon=":material/lock:")
 ui.show_flash()
 page.run()

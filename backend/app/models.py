@@ -51,9 +51,6 @@ class User(Base):
     phone: Mapped[str | None] = mapped_column(String(20))
     is_active: Mapped[bool] = mapped_column(Boolean, default=True)
     token_version: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
-    mfa_secret: Mapped[str | None] = mapped_column(Text)
-    mfa_enabled: Mapped[bool] = mapped_column(Boolean, default=False, server_default="0")
-    mfa_last_step: Mapped[int | None] = mapped_column(Integer)
     last_login_at: Mapped[datetime | None] = mapped_column(DateTime)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
 
