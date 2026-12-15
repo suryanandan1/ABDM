@@ -1,37 +1,87 @@
+"""Starting point of the backend.
+
+This file creates the FastAPI app, connects all the routers (the API endpoints)
+and sets up logging. Start the server from the backend folder with:
+
+    uvicorn app.main:app --port 8000
+"""
 import logging
-import re
-from fastapi import FastAPI, Request
+
+from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
+
 from app.config import settings
-from app.routers import (abha_profile, auth, consultations, dashboard, doctors, documents, fhir, hip, hiu, hospital, network, patients, portal, prescriptions, staff)
+from app.routers import (
+    abha_profile,
+    auth,
+    consultations,
+    dashboard,
+    doctors,
+    documents,
+    fhir,
+    hip,
+    hiu,
+    hospital,
+    network,
+    patients,
+    portal,
+    prescriptions,
+    staff,
+)
 
+# 1. Create the app
 app = FastAPI(title="ABDM Hospital Platform API", version="0.1.0")
-app.add_middleware(CORSMiddleware, allow_origins=settings.cors_origin_list, allow_credentials=True, allow_methods=["*"], allow_headers=["*"],)
 
-for module in (auth, hospital, network, staff, doctors, patients, abha_profile, dashboard, consultations, prescriptions, fhir, documents, hip, hiu, portal):
+# 2. Allow the frontend (which runs on a different address) to call this API
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=settings.cors_origin_list,
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+
+# 3. Add the endpoints. Each file in app/routers/ has its own router,
+#    and every URL starts with /api (for example /api/patients).
+routers = [
+    auth,
+    hospital,
+    network,
+    staff,
+    doctors,
+    patients,
+    abha_profile,
+    dashboard,
+    consultations,
+    prescriptions,
+    fhir,
+    documents,
+    hip,
+    hiu,
+    portal,
+]
+for module in routers:
     app.include_router(module.router, prefix="/api")
 
+
+# 4. Keep patient data out of the server logs.
+#    A search like /api/patients?q=9876543210 has a mobile or ABHA number in the URL,
+#    so we remove everything after the "?" before uvicorn writes the log line.
 class RedactAccessLog(logging.Filter):
     def filter(self, record: logging.LogRecord) -> bool:
-        if isinstance(record.args, tuple) and len(record.args) >= 3:
-            record.args = (*record.args[:2], re.sub(r"\?.*$", "", str(record.args[2])), *record.args[3:])
-        return True
+        args = record.args
+        # uvicorn gives the access log these values: (client, method, path, http_version, status_code)
+        if isinstance(args, tuple) and len(args) >= 3:
+            client, method, path, *rest = args
+            path_without_query = str(path).split("?", 1)[0]
+            record.args = (client, method, path_without_query, *rest)
+        return True  # True means "still write the log line"
+
 
 logging.getLogger("uvicorn.access").addFilter(RedactAccessLog())
 
-@app.middleware("http")
-async def security_headers(request: Request, call_next):
-    response = await call_next(request)
-    response.headers.setdefault("X-Content-Type-Options", "nosniff")
-    response.headers.setdefault("X-Frame-Options", "DENY")
-    response.headers.setdefault("Referrer-Policy", "no-referrer")
-    if request.url.scheme == "https": 
-        response.headers.setdefault("Strict-Transport-Security", "max-age=31536000; includeSubDomains")
-    if request.url.path.startswith("/api/"):
-        response.headers.setdefault("Cache-Control", "no-store") 
-        response.headers.setdefault("Content-Security-Policy", "default-src 'none'; frame-ancestors 'none'; sandbox")
-    return response
 
+# 5. A simple endpoint to check that the server is running
 @app.get("/api/health", tags=["system"])
 def health():
     return {"status": "ok"}

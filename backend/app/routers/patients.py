@@ -10,7 +10,7 @@ from app.database import get_db
 from app.models import Hospital, Patient, User, utcnow
 from app.schemas import (AbhaVerifyRequest, DuplicateCandidate, Page, PatientCreate, PatientOut,
                          PatientSummary, PatientUpdate)
-from app.security import require
+from app.security import permissions_for, require
 from app.services import (Paging, audit, changed_fields, commit, find_duplicate_patients, get_or_404,
                           paginate)
 
@@ -52,6 +52,8 @@ def search_patients(q: str | None = Query(None, description="Patient ID, name, m
                     abha_verified: bool | None = None,
                     paging: Paging = Depends(),
                     user: User = Depends(require("patient:read")), db: Session = Depends(get_db)):
+    if "patient:list" not in permissions_for(user) and len((q or "").strip()) < 2:
+        raise HTTPException(403, "Search for a patient by name, patient ID, mobile or ABHA (at least two characters)")
     query = select(Patient).where(Patient.hospital_id == user.hospital_id).order_by(Patient.created_at.desc())
     if q and q.strip():
         term = q.strip()

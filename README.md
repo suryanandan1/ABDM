@@ -624,7 +624,7 @@ real workflows (scenarios A, B, D, retrieved records) are validated in the tests
 | Callbacks | Gateway JWT verified against ABDM's JWKS plus X-HIP-ID / X-HIU-ID; HIU data push needs a one-time token, closed after use |
 | Consent | HIP shares only within granted, unexpired consent scope; HIU continues only with a validated artefact; data erased on expiry/revocation |
 | Encryption | Fidelius-compatible ECDH/HKDF/AES-GCM (verified against Fidelius test vectors); retrieved records sealed at rest (AES-GCM) with a dedicated, rotatable key; each sealed value names its key id |
-| HTTP | `nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy: no-referrer`; `Strict-Transport-Security` on https; on the API `Cache-Control: no-store` and `Content-Security-Policy: default-src 'none'; frame-ancestors 'none'; sandbox`; the production build carries a strict CSP `<meta>` (scripts only from the app itself) |
+| HTTP | Demo build: the API adds no extra security headers. Before handling real patient data, add `nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy: no-referrer`, `Strict-Transport-Security` (on https) and, on the API, `Cache-Control: no-store` |
 | Errors | Plain-language errors; unexpected errors return a generic 500 without internals |
 
 ## Database (28 tables)

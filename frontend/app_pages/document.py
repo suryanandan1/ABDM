@@ -144,10 +144,12 @@ with right:
         st.stop()
 
     with st.container(border=True):
-        try:  # roles without doctor:read see the field without the list, as in React
+        if can("doctor:read"):
             doctors = api.get("/doctors", is_active=True, page_size=100)["items"]
-        except api.ApiError:
+        else:  # a doctor does not see the hospital's other doctors: only the doctor already set, and themselves
             doctors = [doc["author_doctor"]] if doc.get("author_doctor") else []
+            if user().get("doctor_id") and user()["doctor_id"] not in [d["id"] for d in doctors]:
+                doctors.append({"id": user()["doctor_id"], "full_name": user()["full_name"]})
         c1, c2 = st.columns(2)
         types = list(DOCUMENT_TYPES)
         new_type = c1.selectbox("Document type", types, index=types.index(doc["document_type"]), format_func=DOCUMENT_TYPES.get,

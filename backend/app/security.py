@@ -20,6 +20,7 @@ ALL_PERMISSIONS = {
     "staff:read", "staff:manage",
     "doctor:read", "doctor:manage",
     "patient:read", "patient:create", "patient:update",
+    "patient:list",  # browse the whole patient list (Patients page); without it a patient is found only by searching
     "abha:verify",
     "audit:read",
     "clinical:read", "consultation:write", "prescription:write",
@@ -42,8 +43,11 @@ ROLES: dict[str, dict] = {
     "doctor": {
         "name": "Doctor",
         "description": "Consults patients, prescribes and approves records.",
-        # patient:create lets a doctor register a patient from their ABHA (patient approves in the ABHA app)
-        "permissions": {"dashboard:view", "hospital:read", "doctor:read", "patient:read", "patient:create",
+        # patient:create lets a doctor register a patient from their ABHA (patient approves in the ABHA app).
+        # No hospital:read: a doctor only sees their hospital's name (sidebar), not the Hospital profile page.
+        # No doctor:read: a doctor does not see the other doctors of the hospital (Doctors page, /doctors).
+        # No patient:list: the hospital keeps the patient list; a doctor searches for the patient they need.
+        "permissions": {"dashboard:view", "patient:read", "patient:create",
                         "clinical:read", "consultation:write", "prescription:write",
                         "document:read", "document:write",
                         "document:approve", "fhir:read", "fhir:generate",
@@ -53,12 +57,12 @@ ROLES: dict[str, dict] = {
         "name": "Receptionist",
         "description": "Registers, searches and updates patient demographics.",
         "permissions": {"dashboard:view", "hospital:read", "doctor:read",
-                        "patient:read", "patient:create", "patient:update"},
+                        "patient:read", "patient:list", "patient:create", "patient:update"},
     },
     "health_info_staff": {
         "name": "Authorized Health Information Staff",
         "description": "Manages health identifiers (ABHA) and reviews audit trails.",
-        "permissions": {"dashboard:view", "hospital:read", "doctor:read", "patient:read",
+        "permissions": {"dashboard:view", "hospital:read", "doctor:read", "patient:read", "patient:list",
                         "patient:update", "abha:verify", "audit:read", "clinical:read",
                         "document:read", "document:write", "fhir:read", "fhir:generate",
                         "hip:read", "hip:manage", "hiu:read", "hiu:request"},

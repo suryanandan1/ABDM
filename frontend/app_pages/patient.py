@@ -46,7 +46,8 @@ with st.container(horizontal=True):
         if st.button("Request records (HIU)", icon=":material/travel_explore:",
                      help="Ask the patient's consent to fetch specific reports held by other hospitals"):
             st.session_state.hiu_new_q = patient["patient_code"]
-            go("app_pages/hiu_new.py")
+            st.session_state.hiu_section = "New request"
+            go("app_pages/hiu_requests.py")
     if can("patient:update") and st.button("Edit details", icon=":material/edit:", type="primary"):
         edit_dialog()
 
